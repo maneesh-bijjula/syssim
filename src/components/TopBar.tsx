@@ -9,7 +9,7 @@ interface TopBarProps {
   speed: number;
   onChangeSpeed: (s: number) => void;
   onShare: () => void;
-  copied: boolean;
+  shareStatus: 'idle' | 'copied' | 'updated';
   onExportJson: () => void;
   onReset: () => void;
 }
@@ -22,7 +22,7 @@ export function TopBar({
   speed,
   onChangeSpeed,
   onShare,
-  copied,
+  shareStatus,
   onExportJson,
   onReset,
 }: TopBarProps) {
@@ -119,10 +119,22 @@ export function TopBar({
         <button
           onClick={onShare}
           className="flex items-center gap-1.5 rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-sky-500"
-          title="Copy shareable link"
+          title={
+            shareStatus === 'updated'
+              ? 'Clipboard unavailable — link added to your address bar'
+              : 'Copy shareable link'
+          }
         >
-          {copied ? <Check className="h-3.5 w-3.5" /> : <Share2 className="h-3.5 w-3.5" />}
-          {copied ? 'Copied!' : 'Share'}
+          {shareStatus === 'copied' ? (
+            <Check className="h-3.5 w-3.5" />
+          ) : (
+            <Share2 className="h-3.5 w-3.5" />
+          )}
+          {shareStatus === 'copied'
+            ? 'Copied!'
+            : shareStatus === 'updated'
+              ? 'URL updated'
+              : 'Share'}
         </button>
 
         <a

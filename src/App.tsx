@@ -22,7 +22,7 @@ import { TopBar } from './components/TopBar';
 import { TrafficEdge, type FlowEdgeData } from './components/TrafficEdge';
 import { NODE_CATALOG } from './engine/catalog';
 import { decodeArchitectureFromHash, encodeArchitectureToHash } from './engine/share';
-import { createInitialSimState, stepSimulation } from './engine/simulator';
+import { createInitialSimState, stepSimulation, wouldCreateCycle } from './engine/simulator';
 import { SIM_TEMPLATES } from './engine/templates';
 import type {
   ArchEdge,
@@ -112,7 +112,8 @@ function SimulatorCanvas() {
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [running, setRunning] = useState(true);
   const [speed, setSpeed] = useState(1);
-  const [copied, setCopied] = useState(false);
+  const [shareStatus, setShareStatus] = useState<'idle' | 'copied' | 'updated'>('idle');
+  const [notice, setNotice] = useState<string | null>(null);
 
   const [chaos, setChaos] = useState<ChaosState>({
     trafficMultiplier: initial.trafficMultiplier,
@@ -248,9 +249,25 @@ function SimulatorCanvas() {
     [nodes],
   );
 
+  const hasActiveCache = useMemo(
+    () => nodes.some((n) => n.data.kind === 'cache' && !n.data.failed && n.data.replicas > 0),
+    [nodes],
+  );
+
+  const showNotice = useCallback((message: string) => {
+    setNotice(message);
+    window.setTimeout(() => {
+      setNotice((cur) => (cur === message ? null : cur));
+    }, 2600);
+  }, []);
+
   const onConnect = useCallback(
     (connection: Connection) => {
       if (!connection.source || !connection.target || connection.source === connection.target) {
+        return;
+      }
+      if (wouldCreateCycle(edges, connection.source, connection.target)) {
+        showNotice('Cycle blocked: SysSim models directed acyclic flows.');
         return;
       }
       setEdges((eds) =>
@@ -265,7 +282,7 @@ function SimulatorCanvas() {
         ),
       );
     },
-    [setEdges, running],
+    [edges, setEdges, running, showNotice],
   );
 
   const handleSelectTemplate = useCallback(
@@ -359,8 +376,9 @@ function SimulatorCanvas() {
   }, [setNodes]);
 
   const handleFlushCache = useCallback(() => {
+    if (!hasActiveCache) return;
     setChaos((c) => ({ ...c, cacheWarmth: 0.08 }));
-  }, []);
+  }, [hasActiveCache]);
 
   const handleClearChaos = useCallback(() => {
     setChaos({ trafficMultiplier: 1, cacheWarmth: 1, slowWorkers: false });
@@ -383,14 +401,17 @@ function SimulatorCanvas() {
     });
     const url = `${window.location.origin}${window.location.pathname}${hash}`;
     window.history.replaceState(null, '', hash);
+    let nextStatus: 'copied' | 'updated' = 'updated';
     try {
       await navigator.clipboard.writeText(url);
+      nextStatus = 'copied';
     } catch {
-      // Clipboard may be unavailable in non-HTTPS contexts; hash is still updated.
+      nextStatus = 'updated';
+      showNotice('Clipboard blocked — copy the updated link from your address bar.');
     }
-    setCopied(true);
-    window.setTimeout(() => setCopied(false), 1800);
-  }, [archName, chaos.trafficMultiplier, nodes, edges]);
+    setShareStatus(nextStatus);
+    window.setTimeout(() => setShareStatus('idle'), 2200);
+  }, [archName, chaos.trafficMultiplier, nodes, edges, showNotice]);
 
   const handleExportJson = useCallback(() => {
     const payload = {
@@ -422,7 +443,7 @@ function SimulatorCanvas() {
         speed={speed}
         onChangeSpeed={setSpeed}
         onShare={handleShare}
-        copied={copied}
+        shareStatus={shareStatus}
         onExportJson={handleExportJson}
         onReset={() => handleSelectTemplate(activeTemplateId)}
       />
@@ -437,9 +458,15 @@ function SimulatorCanvas() {
           onToggleSlowWorkers={() => setChaos((c) => ({ ...c, slowWorkers: !c.slowWorkers }))}
           onClearChaos={handleClearChaos}
           hasKilledDb={hasKilledDb}
+          hasActiveCache={hasActiveCache}
         />
 
         <main className="relative min-w-0 flex-1">
+          {notice && (
+            <div className="pointer-events-none absolute left-1/2 top-3 z-20 -translate-x-1/2 rounded-lg border border-amber-500/40 bg-slate-900/95 px-3 py-1.5 text-xs font-medium text-amber-200 shadow-lg backdrop-blur">
+              {notice}
+            </div>
+          )}
           <ReactFlow
             nodes={displayNodes}
             edges={displayEdges}

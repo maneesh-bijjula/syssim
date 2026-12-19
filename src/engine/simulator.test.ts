@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createInitialSimState, stepSimulation } from './simulator';
+import { createInitialSimState, hasCycle, stepSimulation, wouldCreateCycle } from './simulator';
 import { SIM_TEMPLATES } from './templates';
 import { decodeArchitectureFromHash, encodeArchitectureToHash } from './share';
 import type { ArchEdge, ArchNode, ChaosState } from './types';
@@ -171,5 +171,185 @@ describe('SysSim simulation engine', () => {
     expect(decoded!.trafficMultiplier).toBe(2.5);
     expect(decoded!.nodes.length).toBe(tpl.nodes.length);
     expect(decoded!.edges.length).toBe(tpl.edges.length);
+  });
+
+  it('rejects malformed, non-finite, dangling, or cyclic share URL payloads', () => {
+    const encodeRaw = (obj: unknown) => {
+      const b64 = btoa(JSON.stringify(obj))
+        .replace(/\+/g, '-')
+        .replace(/\//g, '_')
+        .replace(/=+$/, '');
+      return `#arch=${b64}`;
+    };
+
+    // Malformed node missing data/position
+    expect(decodeArchitectureFromHash(encodeRaw({ v: 1, nodes: [{}], edges: [] }))).toBeNull();
+    // Invalid node kind
+    expect(
+      decodeArchitectureFromHash(
+        encodeRaw({
+          v: 1,
+          nodes: [
+            {
+              id: 'a',
+              position: { x: 0, y: 0 },
+              data: {
+                label: 'Bad',
+                kind: 'not-a-kind',
+                replicas: 1,
+                capacityPerReplica: 100,
+                baseLatencyMs: 10,
+                costPerReplica: 10,
+              },
+            },
+          ],
+          edges: [],
+        }),
+      ),
+    ).toBeNull();
+    // Non-finite numeric field (serialized via null/string or invalid range)
+    expect(
+      decodeArchitectureFromHash(
+        encodeRaw({
+          v: 1,
+          nodes: [
+            {
+              id: 'a',
+              position: { x: 0, y: 0 },
+              data: {
+                label: 'API',
+                kind: 'api',
+                replicas: -2,
+                capacityPerReplica: 100,
+                baseLatencyMs: 10,
+                costPerReplica: 10,
+              },
+            },
+          ],
+          edges: [],
+        }),
+      ),
+    ).toBeNull();
+    // Dangling edge target
+    expect(
+      decodeArchitectureFromHash(
+        encodeRaw({
+          v: 1,
+          nodes: [
+            {
+              id: 'a',
+              position: { x: 0, y: 0 },
+              data: {
+                label: 'API',
+                kind: 'api',
+                replicas: 1,
+                capacityPerReplica: 100,
+                baseLatencyMs: 10,
+                costPerReplica: 10,
+              },
+            },
+          ],
+          edges: [{ id: 'e1', source: 'a', target: 'missing' }],
+        }),
+      ),
+    ).toBeNull();
+    // Cyclic graph
+    expect(
+      decodeArchitectureFromHash(
+        encodeRaw({
+          v: 1,
+          nodes: [
+            {
+              id: 'a',
+              position: { x: 0, y: 0 },
+              data: {
+                label: 'A',
+                kind: 'api',
+                replicas: 1,
+                capacityPerReplica: 100,
+                baseLatencyMs: 10,
+                costPerReplica: 10,
+              },
+            },
+            {
+              id: 'b',
+              position: { x: 100, y: 0 },
+              data: {
+                label: 'B',
+                kind: 'api',
+                replicas: 1,
+                capacityPerReplica: 100,
+                baseLatencyMs: 10,
+                costPerReplica: 10,
+              },
+            },
+          ],
+          edges: [
+            { id: 'e1', source: 'a', target: 'b' },
+            { id: 'e2', source: 'b', target: 'a' },
+          ],
+        }),
+      ),
+    ).toBeNull();
+  });
+
+  it('detects cycles and emits a warning finding when simulation receives a cyclic graph', () => {
+    const nodes: ArchNode[] = [
+      {
+        id: 'a',
+        position: { x: 0, y: 0 },
+        data: {
+          label: 'A',
+          kind: 'api',
+          replicas: 1,
+          capacityPerReplica: 500,
+          baseLatencyMs: 10,
+          costPerReplica: 50,
+        },
+      },
+      {
+        id: 'b',
+        position: { x: 200, y: 0 },
+        data: {
+          label: 'B',
+          kind: 'api',
+          replicas: 1,
+          capacityPerReplica: 500,
+          baseLatencyMs: 10,
+          costPerReplica: 50,
+        },
+      },
+    ];
+    const dagEdges: ArchEdge[] = [{ id: 'e1', source: 'a', target: 'b' }];
+    expect(wouldCreateCycle(dagEdges, 'b', 'a')).toBe(true);
+    expect(wouldCreateCycle(dagEdges, 'a', 'b')).toBe(false);
+    expect(hasCycle(nodes, dagEdges)).toBe(false);
+
+    const cyclicEdges: ArchEdge[] = [...dagEdges, { id: 'e2', source: 'b', target: 'a' }];
+    expect(hasCycle(nodes, cyclicEdges)).toBe(true);
+    const { result } = stepSimulation(nodes, cyclicEdges, baseChaos, createInitialSimState());
+    expect(result.findings.some((f) => f.id === 'cycle-detected')).toBe(true);
+  });
+
+  it('does not emit cold-cache stampede finding when no active cache node exists', () => {
+    const jobPlatform = SIM_TEMPLATES.find((t) => t.id === 'job-platform')!;
+    expect(jobPlatform.nodes.some((n) => n.data.kind === 'cache')).toBe(false);
+
+    const { result: jobResult } = stepSimulation(
+      jobPlatform.nodes,
+      jobPlatform.edges,
+      { ...baseChaos, cacheWarmth: 0.1 },
+      createInitialSimState(),
+    );
+    expect(jobResult.findings.some((f) => f.id === 'cache-cold')).toBe(false);
+
+    const urlShortener = SIM_TEMPLATES.find((t) => t.id === 'url-shortener')!;
+    const { result: shortenerResult } = stepSimulation(
+      urlShortener.nodes,
+      urlShortener.edges,
+      { ...baseChaos, cacheWarmth: 0.1 },
+      createInitialSimState(),
+    );
+    expect(shortenerResult.findings.some((f) => f.id === 'cache-cold')).toBe(true);
   });
 });

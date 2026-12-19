@@ -64,7 +64,10 @@ function getStatus(
   return 'healthy';
 }
 
-function topologicalOrder(nodes: ArchNode[], edges: ArchEdge[]): string[] {
+function topologicalOrder(
+  nodes: ArchNode[],
+  edges: ArchEdge[],
+): { order: string[]; cyclic: boolean } {
   const inDegree = new Map<string, number>();
   const adj = new Map<string, string[]>();
   for (const n of nodes) {
@@ -90,14 +93,46 @@ function topologicalOrder(nodes: ArchNode[], edges: ArchEdge[]): string[] {
       if (nextDeg === 0) queue.push(next);
     }
   }
-  // Append any cycle participants so they are still evaluated deterministically.
-  if (order.length < nodes.length) {
+  const cyclic = order.length < nodes.length;
+  // Append any cycle participants so they still receive metrics deterministically.
+  if (cyclic) {
     const seen = new Set(order);
     for (const n of nodes) {
       if (!seen.has(n.id)) order.push(n.id);
     }
   }
-  return order;
+  return { order, cyclic };
+}
+
+export function hasCycle(nodes: ArchNode[], edges: ArchEdge[]): boolean {
+  return topologicalOrder(nodes, edges).cyclic;
+}
+
+export function wouldCreateCycle(
+  edges: Pick<ArchEdge, 'source' | 'target'>[],
+  source: string,
+  target: string,
+): boolean {
+  if (source === target) return true;
+  const adj = new Map<string, string[]>();
+  for (const e of edges) {
+    const list = adj.get(e.source);
+    if (list) list.push(e.target);
+    else adj.set(e.source, [e.target]);
+  }
+  const visited = new Set<string>([target]);
+  const stack = [target];
+  while (stack.length > 0) {
+    const cur = stack.pop()!;
+    for (const next of adj.get(cur) ?? []) {
+      if (next === source) return true;
+      if (!visited.has(next)) {
+        visited.add(next);
+        stack.push(next);
+      }
+    }
+  }
+  return false;
 }
 
 export function createInitialSimState(): SimulationState {
@@ -140,7 +175,7 @@ export function stepSimulation(
     }
   }
 
-  const order = topologicalOrder(nodes, edges);
+  const { order, cyclic } = topologicalOrder(nodes, edges);
 
   // Compute downstream drain capacity per queue (sum of healthy directly-connected workers).
   const queueDrainCapacity = new Map<string, number>();
@@ -329,7 +364,7 @@ export function stepSimulation(
       ? Math.max(p95Ms, maxPathLatency * (1.75 + errorRate * 2.1))
       : 0;
 
-  const findings = generateFindings(nodes, edges, nodeMetrics, chaos);
+  const findings = generateFindings(nodes, edges, nodeMetrics, chaos, cyclic);
 
   return {
     result: {
@@ -358,6 +393,7 @@ function generateFindings(
   edges: ArchEdge[],
   metrics: Record<string, NodeMetrics>,
   chaos: ChaosState,
+  cyclic: boolean,
 ): BottleneckFinding[] {
   const findings: BottleneckFinding[] = [];
 
@@ -432,7 +468,21 @@ function generateFindings(
     }
   }
 
-  if (chaos.cacheWarmth < 0.7) {
+  if (cyclic) {
+    findings.push({
+      id: 'cycle-detected',
+      severity: 'warning',
+      title: 'Feedback cycle detected',
+      detail:
+        'SysSim evaluates directed acyclic flows in a single pass, so traffic looping back to an earlier node is not re-evaluated.',
+      recommendation: 'Remove the back-edge to restore accurate traffic propagation.',
+    });
+  }
+
+  const hasActiveCache = nodes.some(
+    (n) => n.data.kind === 'cache' && !n.data.failed && n.data.replicas > 0,
+  );
+  if (hasActiveCache && chaos.cacheWarmth < 0.7) {
     findings.push({
       id: 'cache-cold',
       severity: 'warning',

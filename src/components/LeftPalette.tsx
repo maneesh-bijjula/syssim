@@ -12,6 +12,7 @@ interface LeftPaletteProps {
   onToggleSlowWorkers: () => void;
   onClearChaos: () => void;
   hasKilledDb: boolean;
+  hasActiveCache: boolean;
 }
 
 export function LeftPalette({
@@ -23,6 +24,7 @@ export function LeftPalette({
   onToggleSlowWorkers,
   onClearChaos,
   hasKilledDb,
+  hasActiveCache,
 }: LeftPaletteProps) {
   return (
     <aside className="flex w-60 shrink-0 flex-col overflow-y-auto border-r border-slate-800/90 bg-slate-950/80 p-3">
@@ -124,12 +126,22 @@ export function LeftPalette({
 
           <button
             onClick={onFlushCache}
-            className="flex w-full items-center gap-2 rounded-lg border border-cyan-500/30 bg-cyan-500/10 px-2.5 py-2 text-left text-xs font-medium text-cyan-300 transition hover:bg-cyan-500/20"
+            disabled={!hasActiveCache}
+            title={
+              hasActiveCache
+                ? 'Drop cache warmth to simulate a cold-cache stampede'
+                : 'Add an active Redis Cache node to simulate a cache flush'
+            }
+            className={`flex w-full items-center gap-2 rounded-lg border px-2.5 py-2 text-left text-xs font-medium transition ${
+              hasActiveCache
+                ? 'border-cyan-500/30 bg-cyan-500/10 text-cyan-300 hover:bg-cyan-500/20'
+                : 'cursor-not-allowed border-slate-800 bg-slate-900/50 text-slate-500'
+            }`}
           >
             <Snowflake className="h-3.5 w-3.5 shrink-0" />
             <span>
               Flush Redis Cache{' '}
-              {chaos.cacheWarmth < 0.99 && (
+              {hasActiveCache && chaos.cacheWarmth < 0.99 && (
                 <span className="font-mono text-[10px] opacity-80">
                   ({Math.round(chaos.cacheWarmth * 100)}%)
                 </span>
