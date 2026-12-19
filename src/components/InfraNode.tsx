@@ -68,9 +68,16 @@ export function InfraNode({ data, selected }: NodeProps) {
           <div className="truncate text-[11px] text-slate-400">{d.subtitle ?? d.kind.toUpperCase()}</div>
         </div>
         {d.kind !== 'client' && (
-          <span className="shrink-0 rounded-md border border-slate-700 bg-slate-800/80 px-1.5 py-0.5 font-mono text-[10px] font-medium text-slate-300">
-            ×{d.replicas}
-          </span>
+          <div className="flex shrink-0 flex-col items-end gap-0.5">
+            <span className="rounded-md border border-slate-700 bg-slate-800/80 px-1.5 py-0.5 font-mono text-[10px] font-medium text-slate-300">
+              ×{d.replicas}
+            </span>
+            {d.autoScale?.enabled && (
+              <span className="rounded bg-indigo-500/20 px-1 py-[1px] font-mono text-[8.5px] font-semibold tracking-wide text-indigo-300">
+                HPA
+              </span>
+            )}
+          </div>
         )}
       </div>
 

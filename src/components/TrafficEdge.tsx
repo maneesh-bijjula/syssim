@@ -17,6 +17,7 @@ export function TrafficEdge({
   sourcePosition,
   targetPosition,
   data,
+  selected,
 }: EdgeProps) {
   const d = (data ?? {}) as FlowEdgeData;
   const m = d.metrics;
@@ -51,13 +52,18 @@ export function TrafficEdge({
 
   return (
     <>
-      {/* Subtle base track */}
+      {/* Subtle base track / selection halo */}
       <BaseEdge
         id={`${id}-bg`}
         path={edgePath}
+        interactionWidth={22}
         style={{
-          stroke: status === 'failed' ? 'rgba(244,63,94,0.25)' : 'rgba(148,163,184,0.18)',
-          strokeWidth: strokeWidth + 2,
+          stroke: selected
+            ? 'rgba(56,189,248,0.48)'
+            : status === 'failed'
+              ? 'rgba(244,63,94,0.25)'
+              : 'rgba(148,163,184,0.18)',
+          strokeWidth: selected ? strokeWidth + 5 : strokeWidth + 2,
         }}
       />
       {/* Animated traffic dash */}

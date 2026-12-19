@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { createInitialSimState, hasCycle, stepSimulation, wouldCreateCycle } from './simulator';
+import {
+  createInitialSimState,
+  hasCycle,
+  stepAutoScaling,
+  stepSimulation,
+  wouldCreateCycle,
+} from './simulator';
+import { evaluateChallenge, SYSTEM_CHALLENGES } from './challenges';
 import { SIM_TEMPLATES } from './templates';
 import { decodeArchitectureFromHash, encodeArchitectureToHash } from './share';
 import type { ArchEdge, ArchNode, ChaosState } from './types';
@@ -603,5 +610,173 @@ describe('System Design Simulator engine', () => {
     // Worker is at 100% utilization (6% timeout error at saturation), so actual completed throughput is 94 RPS (not 500).
     expect(result.throughputRps).toBeCloseTo(result.nodes.w.outgoingRps, 2);
     expect(result.throughputRps).toBeLessThanOrEqual(100);
+  });
+
+  it('reports downstream drain capacity for saturated queues instead of raw broker capacity', () => {
+    const flash = SIM_TEMPLATES.find((t) => t.id === 'flash-sale')!;
+    const { result } = stepSimulation(
+      flash.nodes,
+      flash.edges,
+      { ...baseChaos, trafficMultiplier: 5 },
+      createInitialSimState(),
+    );
+    const qMetric = result.nodes.queue;
+    expect(qMetric.drainCapacity).toBeDefined();
+    expect(qMetric.drainCapacity!).toBeLessThan(qMetric.effectiveCapacity);
+    const finding = result.findings.find((f) => f.id === 'sat-queue');
+    if (finding) {
+      expect(finding.detail).toContain('worker drain capacity');
+    }
+  });
+
+  it('scales HPA-enabled nodes up under load and down when idle respecting cooldowns and bounds', () => {
+    const apiNode: ArchNode = {
+      id: 'api',
+      position: { x: 0, y: 0 },
+      data: {
+        label: 'API',
+        kind: 'api',
+        replicas: 2,
+        capacityPerReplica: 500,
+        baseLatencyMs: 10,
+        costPerReplica: 50,
+        autoScale: {
+          enabled: true,
+          minReplicas: 2,
+          maxReplicas: 6,
+          targetUtilization: 0.7,
+        },
+      },
+    };
+    const dbNode: ArchNode = {
+      id: 'db',
+      position: { x: 200, y: 0 },
+      data: {
+        label: 'Primary DB',
+        kind: 'db',
+        replicas: 1,
+        capacityPerReplica: 500,
+        baseLatencyMs: 10,
+        costPerReplica: 150,
+        autoScale: {
+          enabled: true,
+          minReplicas: 1,
+          maxReplicas: 5,
+          targetUtilization: 0.7,
+        },
+      },
+    };
+
+    const hotMetrics = {
+      api: {
+        id: 'api',
+        incomingRps: 1800,
+        outgoingRps: 1000,
+        droppedRps: 800,
+        cacheHitRps: 0,
+        effectiveCapacity: 1000,
+        utilization: 1.8,
+        latencyMs: 120,
+        errorRate: 0.4,
+        queueDepth: 0,
+        queueCapacity: 0,
+        status: 'critical' as const,
+        costMonthly: 100,
+      },
+      db: {
+        id: 'db',
+        incomingRps: 1000,
+        outgoingRps: 500,
+        droppedRps: 500,
+        cacheHitRps: 0,
+        effectiveCapacity: 500,
+        utilization: 2,
+        latencyMs: 180,
+        errorRate: 0.5,
+        queueDepth: 0,
+        queueCapacity: 0,
+        status: 'critical' as const,
+        costMonthly: 150,
+      },
+    };
+
+    const up = stepAutoScaling([apiNode, dbNode], hotMetrics, {});
+    expect(up.replicaChanges.api).toBeGreaterThan(2);
+    expect(up.replicaChanges.api).toBeLessThanOrEqual(6);
+    // Stateful DB primary must not be auto-scaled by HPA.
+    expect(up.replicaChanges.db).toBeUndefined();
+    // Respect cooldown on the next tick.
+    const cool = stepAutoScaling([apiNode], hotMetrics, up.nextCooldowns);
+    expect(cool.replicaChanges.api).toBeUndefined();
+
+    // Scale down when idle and above minReplicas.
+    const scaledNode = { ...apiNode, data: { ...apiNode.data, replicas: 4 } };
+    const idleMetrics = {
+      api: { ...hotMetrics.api, utilization: 0.1, incomingRps: 100 },
+    };
+    const down = stepAutoScaling([scaledNode], idleMetrics, {});
+    expect(down.replicaChanges.api).toBe(3);
+  });
+
+  it('evaluates System Design Challenge SLAs and validates autoScale in share URLs', () => {
+    const ch = SYSTEM_CHALLENGES[0];
+    const tpl = SIM_TEMPLATES.find((t) => t.id === ch.templateId)!;
+    const { result } = stepSimulation(
+      tpl.nodes,
+      tpl.edges,
+      { ...baseChaos, trafficMultiplier: ch.trafficMultiplier },
+      createInitialSimState(),
+    );
+    const evalRes = evaluateChallenge(ch, result);
+    expect(evalRes.checks).toHaveLength(4);
+    expect(evalRes.checks.every((c) => typeof c.passed === 'boolean')).toBe(true);
+
+    // Valid autoScale round-trips
+    const withHpa = tpl.nodes.map((n) =>
+      n.id === 'api'
+        ? {
+            ...n,
+            data: {
+              ...n.data,
+              autoScale: { enabled: true, minReplicas: 2, maxReplicas: 8, targetUtilization: 0.7 },
+            },
+          }
+        : n,
+    );
+    const hash = encodeArchitectureToHash({
+      v: 1,
+      name: 'HPA Test',
+      trafficMultiplier: 1,
+      nodes: withHpa,
+      edges: tpl.edges,
+    });
+    expect(hash).not.toBeNull();
+    const decoded = decodeArchitectureFromHash(hash!);
+    expect(decoded?.nodes.find((n) => n.id === 'api')?.data.autoScale?.enabled).toBe(true);
+
+    // Invalid autoScale bounds rejected
+    const badHash = encodeArchitectureToHash({
+      v: 1,
+      name: 'Bad HPA',
+      trafficMultiplier: 1,
+      nodes: tpl.nodes.map((n) =>
+        n.id === 'api'
+          ? {
+              ...n,
+              data: {
+                ...n.data,
+                autoScale: {
+                  enabled: true,
+                  minReplicas: 10,
+                  maxReplicas: 2,
+                  targetUtilization: 0.7,
+                },
+              },
+            }
+          : n,
+      ),
+      edges: tpl.edges,
+    });
+    expect(decodeArchitectureFromHash(badHash!)).toBeNull();
   });
 });

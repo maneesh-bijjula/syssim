@@ -9,22 +9,21 @@ function Sparkline({
   color: string;
   height?: number;
 }) {
-  if (values.length < 2) {
-    return <div className="h-6 w-20 rounded bg-slate-900/50" />;
-  }
-  const width = 88;
-  const max = Math.max(...values, 1);
-  const min = Math.min(...values, 0);
+  const width = 76;
+  // Seed a clean flat baseline when only 1 sample exists (initial load or paused).
+  const series = values.length === 0 ? [0, 0] : values.length === 1 ? [values[0], values[0]] : values;
+  const max = Math.max(...series, 1);
+  const min = Math.min(...series, 0);
   const span = max - min || 1;
-  const pts = values
+  const pts = series
     .map((v, i) => {
-      const x = (i / (values.length - 1)) * width;
-      const y = height - 2 - ((v - min) / span) * (height - 4);
+      const x = (i / (series.length - 1)) * width;
+      const y = height - 3 - ((v - min) / span) * (height - 6);
       return `${x.toFixed(1)},${y.toFixed(1)}`;
     })
     .join(' ');
   return (
-    <svg width={width} height={height} className="overflow-visible">
+    <svg width={width} height={height} className="shrink-0 overflow-visible">
       <polyline
         fill="none"
         stroke={color}
@@ -59,10 +58,10 @@ export function BottomMetrics({ simulation, history }: BottomMetricsProps) {
         : 'text-sky-300';
 
   return (
-    <footer className="flex h-16 shrink-0 items-center gap-3 overflow-x-auto border-t border-slate-800/90 bg-slate-950/95 px-4">
-      <div className="flex shrink-0 items-center gap-3 rounded-lg border border-slate-800/80 bg-slate-900/60 px-3 py-1.5">
+    <footer className="flex h-16 shrink-0 select-none items-center gap-2.5 overflow-x-auto border-t border-slate-800/90 bg-slate-950/95 px-3">
+      <div className="flex shrink-0 items-center gap-2.5 rounded-lg border border-slate-800/80 bg-slate-900/60 px-2.5 py-1.5">
         <div>
-          <div className="text-[10px] font-medium uppercase tracking-wider text-slate-400">
+          <div className="text-[9.5px] font-medium uppercase tracking-wider text-slate-400">
             Throughput
           </div>
           <div className="font-mono text-sm font-bold text-white">
@@ -73,9 +72,9 @@ export function BottomMetrics({ simulation, history }: BottomMetricsProps) {
         <Sparkline values={history.map((h) => h.throughputRps)} color="#38bdf8" />
       </div>
 
-      <div className="flex shrink-0 items-center gap-3 rounded-lg border border-slate-800/80 bg-slate-900/60 px-3 py-1.5">
+      <div className="flex shrink-0 items-center gap-2.5 rounded-lg border border-slate-800/80 bg-slate-900/60 px-2.5 py-1.5">
         <div>
-          <div className="text-[10px] font-medium uppercase tracking-wider text-slate-400">
+          <div className="text-[9.5px] font-medium uppercase tracking-wider text-slate-400">
             Availability
           </div>
           <div className={`font-mono text-sm font-bold ${availColor}`}>
@@ -85,9 +84,9 @@ export function BottomMetrics({ simulation, history }: BottomMetricsProps) {
         <Sparkline values={history.map((h) => h.availabilityPct)} color="#34d399" />
       </div>
 
-      <div className="flex shrink-0 items-center gap-3 rounded-lg border border-slate-800/80 bg-slate-900/60 px-3 py-1.5">
+      <div className="flex shrink-0 items-center gap-2.5 rounded-lg border border-slate-800/80 bg-slate-900/60 px-2.5 py-1.5">
         <div>
-          <div className="text-[10px] font-medium uppercase tracking-wider text-slate-400">
+          <div className="text-[9.5px] font-medium uppercase tracking-wider text-slate-400">
             p95 Latency
           </div>
           <div className={`font-mono text-sm font-bold ${latColor}`}>
@@ -98,9 +97,9 @@ export function BottomMetrics({ simulation, history }: BottomMetricsProps) {
         <Sparkline values={history.map((h) => h.p95Ms)} color="#a78bfa" />
       </div>
 
-      <div className="flex shrink-0 items-center gap-3 rounded-lg border border-slate-800/80 bg-slate-900/60 px-3 py-1.5">
+      <div className="flex shrink-0 items-center gap-2.5 rounded-lg border border-slate-800/80 bg-slate-900/60 px-2.5 py-1.5">
         <div>
-          <div className="text-[10px] font-medium uppercase tracking-wider text-slate-400">
+          <div className="text-[9.5px] font-medium uppercase tracking-wider text-slate-400">
             Error Rate
           </div>
           <div
@@ -114,8 +113,8 @@ export function BottomMetrics({ simulation, history }: BottomMetricsProps) {
         <Sparkline values={history.map((h) => h.errorRatePct)} color="#fb7185" />
       </div>
 
-      <div className="hidden shrink-0 rounded-lg border border-slate-800/80 bg-slate-900/60 px-3 py-1.5 lg:block">
-        <div className="text-[10px] font-medium uppercase tracking-wider text-slate-400">
+      <div className="shrink-0 rounded-lg border border-slate-800/80 bg-slate-900/60 px-2.5 py-1.5">
+        <div className="text-[9.5px] font-medium uppercase tracking-wider text-slate-400">
           p50 / p99
         </div>
         <div className="font-mono text-sm font-bold text-slate-200">
@@ -124,8 +123,8 @@ export function BottomMetrics({ simulation, history }: BottomMetricsProps) {
         </div>
       </div>
 
-      <div className="ml-auto hidden shrink-0 rounded-lg border border-slate-800/80 bg-slate-900/60 px-3 py-1.5 xl:block">
-        <div className="text-[10px] font-medium uppercase tracking-wider text-slate-400">
+      <div className="ml-auto shrink-0 rounded-lg border border-slate-800/80 bg-slate-900/60 px-2.5 py-1.5">
+        <div className="text-[9.5px] font-medium uppercase tracking-wider text-slate-400">
           Est. Cost
         </div>
         <div className="font-mono text-sm font-bold text-emerald-300">
