@@ -434,4 +434,54 @@ describe('SysSim simulation engine', () => {
     });
     expect(oversized).toBeNull();
   });
+
+  it('falls back to even splitting when explicit outgoing edge weights sum to zero', () => {
+    const nodes: ArchNode[] = [
+      {
+        id: 'c',
+        position: { x: 0, y: 0 },
+        data: {
+          label: 'Client',
+          kind: 'client',
+          replicas: 1,
+          capacityPerReplica: 10000,
+          baseLatencyMs: 0,
+          costPerReplica: 0,
+          rps: 400,
+        },
+      },
+      {
+        id: 'a1',
+        position: { x: 200, y: 0 },
+        data: {
+          label: 'API 1',
+          kind: 'api',
+          replicas: 1,
+          capacityPerReplica: 500,
+          baseLatencyMs: 10,
+          costPerReplica: 50,
+        },
+      },
+      {
+        id: 'a2',
+        position: { x: 200, y: 120 },
+        data: {
+          label: 'API 2',
+          kind: 'api',
+          replicas: 1,
+          capacityPerReplica: 500,
+          baseLatencyMs: 10,
+          costPerReplica: 50,
+        },
+      },
+    ];
+    const edges: ArchEdge[] = [
+      { id: 'e1', source: 'c', target: 'a1', weight: 0 },
+      { id: 'e2', source: 'c', target: 'a2', weight: 0 },
+    ];
+
+    const { result } = stepSimulation(nodes, edges, baseChaos, createInitialSimState());
+    expect(result.nodes.a1.incomingRps).toBeCloseTo(200, 0);
+    expect(result.nodes.a2.incomingRps).toBeCloseTo(200, 0);
+  });
 });

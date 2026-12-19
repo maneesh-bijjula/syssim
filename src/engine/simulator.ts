@@ -311,13 +311,16 @@ export function stepSimulation(
     const children = outEdges.get(id) ?? [];
     if (children.length === 0) continue;
 
-    // Assign weights: if explicit weights exist use them; otherwise split evenly.
+    // Assign weights: if explicit weights exist with positive total use them; otherwise split evenly.
     const hasExplicitWeight = children.some((e) => typeof e.weight === 'number');
-    let rawWeights = children.map((e) => {
-      if (hasExplicitWeight) return e.weight ?? 0;
-      return 1;
-    });
-    const weightSum = rawWeights.reduce((a, b) => a + b, 0) || 1;
+    let rawWeights = children.map((e) =>
+      hasExplicitWeight ? Math.max(0, e.weight ?? 0) : 1,
+    );
+    let weightSum = rawWeights.reduce((a, b) => a + b, 0);
+    if (weightSum <= 0) {
+      rawWeights = children.map(() => 1);
+      weightSum = children.length;
+    }
 
     for (let i = 0; i < children.length; i++) {
       const edge = children[i];
