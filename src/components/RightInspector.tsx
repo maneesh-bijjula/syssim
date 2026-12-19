@@ -1,32 +1,162 @@
-import { AlertTriangle, CheckCircle2, Info, Lightbulb, Skull, Trash2 } from 'lucide-react';
+import {
+  AlertTriangle,
+  ArrowRightLeft,
+  CheckCircle2,
+  Cpu,
+  Info,
+  Lightbulb,
+  Skull,
+  Trash2,
+  X,
+} from 'lucide-react';
 import { NODE_CATALOG } from '../engine/catalog';
-import type { ArchNode, InfraNodeData, SimulationResult } from '../engine/types';
+import { isAutoScalableKind } from '../engine/simulator';
+import type { ArchEdge, ArchNode, AutoScalePolicy, InfraNodeData, SimulationResult } from '../engine/types';
 import { ACCENT_CLASSES, NodeIcon } from './icons';
 
 interface RightInspectorProps {
   selectedNode: ArchNode | null;
+  selectedEdge: ArchEdge | null;
+  nodeLabels: Record<string, string>;
   simulation: SimulationResult;
   onUpdateNode: (id: string, patch: Partial<InfraNodeData>) => void;
   onDeleteNode: (id: string) => void;
+  onUpdateEdge: (id: string, patch: { label?: string; weight?: number | undefined }) => void;
+  onDeleteEdge: (id: string) => void;
   onFocusNode: (id: string) => void;
+  onCloseMobile?: () => void;
 }
 
 export function RightInspector({
   selectedNode,
+  selectedEdge,
+  nodeLabels,
   simulation,
   onUpdateNode,
   onDeleteNode,
+  onUpdateEdge,
+  onDeleteEdge,
   onFocusNode,
+  onCloseMobile,
 }: RightInspectorProps) {
+  const mobileHeader = onCloseMobile ? (
+    <div className="mb-2 flex items-center justify-between lg:hidden">
+      <span className="text-xs font-semibold text-white">
+        {selectedNode ? 'Node Inspector' : selectedEdge ? 'Edge Inspector' : 'Bottleneck Advisor'}
+      </span>
+      <button
+        onClick={onCloseMobile}
+        className="rounded-md border border-slate-800 p-1 text-slate-400 hover:text-white"
+        aria-label="Close inspector"
+      >
+        <X className="h-3.5 w-3.5" />
+      </button>
+    </div>
+  ) : null;
+
+  // --- Edge Inspector ---
+  if (!selectedNode && selectedEdge) {
+    const em = simulation.edges[selectedEdge.id];
+    const sourceLabel = nodeLabels[selectedEdge.source] ?? selectedEdge.source;
+    const targetLabel = nodeLabels[selectedEdge.target] ?? selectedEdge.target;
+    const hasWeight = typeof selectedEdge.weight === 'number';
+
+    return (
+      <aside className="flex h-full w-72 shrink-0 select-none flex-col overflow-y-auto border-l border-slate-800/90 bg-slate-950/95 p-3.5 backdrop-blur">
+        {mobileHeader}
+        <div className="mb-3 flex items-start justify-between gap-2 border-b border-slate-800/80 pb-3">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-sky-500/15 text-sky-400">
+              <ArrowRightLeft className="h-4 w-4" />
+            </div>
+            <div className="min-w-0">
+              <div className="truncate text-sm font-semibold text-white">Connection</div>
+              <div className="truncate text-[11px] text-slate-400">
+                {sourceLabel} → {targetLabel}
+              </div>
+            </div>
+          </div>
+          <button
+            onClick={() => onDeleteEdge(selectedEdge.id)}
+            className="rounded-lg border border-slate-800 p-1.5 text-slate-400 transition hover:border-rose-500/40 hover:bg-rose-500/10 hover:text-rose-400"
+            title="Delete connection"
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+          </button>
+        </div>
+
+        {em && (
+          <div className="mb-3 grid grid-cols-2 gap-1.5">
+            <div className="rounded-lg border border-slate-800 bg-slate-900/70 p-2">
+              <div className="text-[10px] text-slate-400">Flow Rate</div>
+              <div className="font-mono text-xs font-semibold text-sky-300">
+                {Math.round(em.rps)} rps
+              </div>
+            </div>
+            <div className="rounded-lg border border-slate-800 bg-slate-900/70 p-2">
+              <div className="text-[10px] text-slate-400">Dropped</div>
+              <div className="font-mono text-xs font-semibold text-rose-300">
+                {Math.round(em.droppedRps)} rps
+              </div>
+            </div>
+          </div>
+        )}
+
+        <div className="space-y-3">
+          <div>
+            <label className="mb-1 block text-[11px] font-medium text-slate-300">Edge Label</label>
+            <input
+              value={selectedEdge.label ?? ''}
+              maxLength={80}
+              placeholder="e.g. reads, tx outbox, relay"
+              onChange={(e) => onUpdateEdge(selectedEdge.id, { label: e.target.value })}
+              className="w-full rounded-lg border border-slate-800 bg-slate-900 px-2.5 py-1.5 text-xs text-white outline-none focus:border-sky-500"
+            />
+          </div>
+
+          <div className="rounded-lg border border-slate-800 bg-slate-900/60 p-2.5">
+            <div className="mb-1 flex items-center justify-between text-[11px]">
+              <span className="font-medium text-slate-300">Routing Weight</span>
+              <span className="font-mono font-semibold text-sky-400">
+                {hasWeight ? `${Math.round((selectedEdge.weight ?? 0) * 100)}%` : 'Auto split'}
+              </span>
+            </div>
+            <input
+              type="range"
+              min={0}
+              max={1}
+              step={0.05}
+              value={hasWeight ? (selectedEdge.weight ?? 0.5) : 0.5}
+              onChange={(e) =>
+                onUpdateEdge(selectedEdge.id, { weight: parseFloat(e.target.value) })
+              }
+              className="h-1.5 w-full cursor-pointer appearance-none rounded-full bg-slate-700 accent-sky-500"
+            />
+            {hasWeight && (
+              <button
+                onClick={() => onUpdateEdge(selectedEdge.id, { weight: undefined })}
+                className="mt-2 text-[10.5px] font-medium text-slate-400 hover:text-sky-300"
+              >
+                Reset to automatic even split
+              </button>
+            )}
+          </div>
+        </div>
+      </aside>
+    );
+  }
+
+  // --- Bottleneck Advisor (default) ---
   if (!selectedNode) {
     return (
-      <aside className="flex w-72 shrink-0 flex-col overflow-y-auto border-l border-slate-800/90 bg-slate-950/80 p-3.5">
+      <aside className="flex h-full w-72 shrink-0 select-none flex-col overflow-y-auto border-l border-slate-800/90 bg-slate-950/95 p-3.5 backdrop-blur">
+        {mobileHeader}
         <div className="mb-3">
           <h2 className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
             Live Bottleneck Advisor
           </h2>
           <p className="mt-0.5 text-[11px] text-slate-500">
-            Click any node on the canvas to tune capacity, replicas, or inject faults.
+            Click any node or edge to tune capacity, routing splits, or Kubernetes HPA.
           </p>
         </div>
 
@@ -37,7 +167,8 @@ export function RightInspector({
               All systems healthy
             </div>
             <p className="mt-1 text-[11px] leading-relaxed text-emerald-200/80">
-              No saturated nodes or backlogs detected at the current traffic level. Try bumping the traffic multiplier or killing the primary DB!
+              No saturated nodes or backlogs detected at the current traffic level. Try bumping the
+              traffic multiplier, starting a Challenge, or killing the primary DB!
             </p>
           </div>
         ) : (
@@ -93,7 +224,7 @@ export function RightInspector({
               <span className="text-[11px] text-slate-400">est. / month</span>
             </div>
             <p className="mt-1 text-[10px] text-slate-500">
-              Scale replicas down to optimize spend while keeping p95 latency under target.
+              Scale replicas down or use HPA to balance spend with p95 latency.
             </p>
           </div>
         </div>
@@ -101,17 +232,28 @@ export function RightInspector({
     );
   }
 
+  // --- Node Inspector ---
   const d = selectedNode.data;
   const entry = NODE_CATALOG[d.kind];
   const accent = ACCENT_CLASSES[d.kind];
   const m = simulation.nodes[selectedNode.id];
+  const canAutoScale = isAutoScalableKind(d.kind);
+  const autoScale: AutoScalePolicy = d.autoScale ?? {
+    enabled: false,
+    minReplicas: Math.max(1, d.replicas),
+    maxReplicas: Math.max(d.replicas + 4, 8),
+    targetUtilization: 0.7,
+  };
 
   return (
-    <aside className="flex w-72 shrink-0 flex-col overflow-y-auto border-l border-slate-800/90 bg-slate-950/80 p-3.5">
+    <aside className="flex h-full w-72 shrink-0 select-none flex-col overflow-y-auto border-l border-slate-800/90 bg-slate-950/95 p-3.5 backdrop-blur">
+      {mobileHeader}
       {/* Header */}
       <div className="mb-3 flex items-start justify-between gap-2 border-b border-slate-800/80 pb-3">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <div className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${accent.bg} ${accent.text}`}>
+        <div className="flex min-w-0 items-center gap-2.5">
+          <div
+            className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${accent.bg} ${accent.text}`}
+          >
             <NodeIcon kind={d.kind} className="h-4.5 w-4.5" />
           </div>
           <div className="min-w-0">
@@ -146,9 +288,13 @@ export function RightInspector({
             </div>
           </div>
           <div className="rounded-lg border border-slate-800 bg-slate-900/70 p-2">
-            <div className="text-[10px] text-slate-400">Capacity</div>
+            <div className="text-[10px] text-slate-400">
+              {d.kind === 'queue' ? 'Drain Cap' : 'Capacity'}
+            </div>
             <div className="font-mono text-xs font-semibold text-white">
-              {d.kind === 'client' ? '∞' : `${Math.round(m.effectiveCapacity)} rps`}
+              {d.kind === 'client'
+                ? '∞'
+                : `${Math.round(d.kind === 'queue' ? (m.drainCapacity ?? 0) : m.effectiveCapacity)} rps`}
             </div>
           </div>
           <div className="rounded-lg border border-slate-800 bg-slate-900/70 p-2">
@@ -178,7 +324,7 @@ export function RightInspector({
               type="range"
               min={50}
               max={6000}
-              step={50}
+              step={10}
               value={d.rps ?? 500}
               onChange={(e) => onUpdateNode(selectedNode.id, { rps: parseInt(e.target.value, 10) })}
               className="h-1.5 w-full cursor-pointer appearance-none rounded-full bg-slate-700 accent-sky-500"
@@ -194,7 +340,7 @@ export function RightInspector({
               <input
                 type="range"
                 min={1}
-                max={12}
+                max={20}
                 step={1}
                 value={d.replicas}
                 onChange={(e) =>
@@ -215,7 +361,7 @@ export function RightInspector({
                 type="range"
                 min={50}
                 max={8000}
-                step={50}
+                step={10}
                 value={d.capacityPerReplica}
                 onChange={(e) =>
                   onUpdateNode(selectedNode.id, {
@@ -289,6 +435,103 @@ export function RightInspector({
                 />
               </div>
             )}
+
+            {/* Kubernetes HPA / KEDA Auto-Scale */}
+            {canAutoScale ? (
+              <div className="rounded-lg border border-indigo-500/30 bg-indigo-500/5 p-2.5">
+                <label className="flex cursor-pointer items-center justify-between text-[11px] font-semibold text-indigo-200">
+                  <span className="flex items-center gap-1.5">
+                    <Cpu className="h-3.5 w-3.5 text-indigo-400" />
+                    Auto-Scale ({d.kind === 'worker' ? 'KEDA' : 'K8s HPA'})
+                  </span>
+                  <input
+                    type="checkbox"
+                    checked={autoScale.enabled}
+                    onChange={(e) =>
+                      onUpdateNode(selectedNode.id, {
+                        autoScale: { ...autoScale, enabled: e.target.checked },
+                      })
+                    }
+                    className="h-3.5 w-3.5 accent-indigo-500"
+                  />
+                </label>
+                {autoScale.enabled && (
+                  <div className="mt-2 space-y-2 border-t border-indigo-500/20 pt-2">
+                    <div>
+                      <div className="mb-0.5 flex justify-between text-[10px] text-slate-300">
+                        <span>Target Utilization</span>
+                        <span className="font-mono text-indigo-300">
+                          {Math.round(autoScale.targetUtilization * 100)}%
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        min={0.4}
+                        max={0.9}
+                        step={0.05}
+                        value={autoScale.targetUtilization}
+                        onChange={(e) =>
+                          onUpdateNode(selectedNode.id, {
+                            autoScale: {
+                              ...autoScale,
+                              targetUtilization: parseFloat(e.target.value),
+                            },
+                          })
+                        }
+                        className="h-1 w-full cursor-pointer appearance-none rounded-full bg-slate-700 accent-indigo-500"
+                      />
+                    </div>
+                    <div className="grid grid-cols-2 gap-1.5 text-[10px]">
+                      <div>
+                        <div className="mb-0.5 text-slate-400">Min Pods</div>
+                        <input
+                          type="number"
+                          min={1}
+                          max={autoScale.maxReplicas}
+                          value={autoScale.minReplicas}
+                          onChange={(e) => {
+                            const raw = parseInt(e.target.value || '1', 10);
+                            const min = Number.isNaN(raw) ? 1 : Math.min(20, Math.max(1, raw));
+                            onUpdateNode(selectedNode.id, {
+                              autoScale: {
+                                ...autoScale,
+                                minReplicas: min,
+                                maxReplicas: Math.max(min, autoScale.maxReplicas),
+                              },
+                            });
+                          }}
+                          className="w-full rounded border border-slate-700 bg-slate-900 px-1.5 py-0.5 font-mono text-white outline-none focus:border-indigo-400"
+                        />
+                      </div>
+                      <div>
+                        <div className="mb-0.5 text-slate-400">Max Pods</div>
+                        <input
+                          type="number"
+                          min={autoScale.minReplicas}
+                          max={20}
+                          value={autoScale.maxReplicas}
+                          onChange={(e) => {
+                            const max = Math.min(
+                              20,
+                              Math.max(autoScale.minReplicas, parseInt(e.target.value || '1', 10)),
+                            );
+                            onUpdateNode(selectedNode.id, {
+                              autoScale: { ...autoScale, maxReplicas: max },
+                            });
+                          }}
+                          className="w-full rounded border border-slate-700 bg-slate-900 px-1.5 py-0.5 font-mono text-white outline-none focus:border-indigo-400"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+            ) : d.kind === 'db' ? (
+              <div className="rounded-lg border border-slate-800 bg-slate-900/50 px-2.5 py-1.5 text-[10px] leading-snug text-slate-400">
+                Stateful leader: horizontal pod autoscaling (HPA) does not apply to a single write
+                primary. Scale vertically or add Read Replicas + Redis.
+              </div>
+            ) : null}
 
             <button
               onClick={() => onUpdateNode(selectedNode.id, { failed: !d.failed })}

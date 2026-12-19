@@ -222,6 +222,7 @@ export function stepSimulation(
     let latencyMs = 0;
     let errorRate = 0;
     let queueDepth = 0;
+    let drainCapacity: number | undefined;
     const queueCapacity = d.maxQueueDepth ?? 0;
 
     if (d.failed || replicas === 0) {
@@ -237,6 +238,7 @@ export function stepSimulation(
       const prevDepth = prevState.queueDepths[id] ?? 0;
       const drainCap = queueDrainCapacity.get(id) ?? effectiveCapacity;
       const maxPull = Math.min(effectiveCapacity, Math.max(drainCap, 0));
+      drainCapacity = drainCap;
 
       if (dtSeconds <= 0) {
         queueDepth = Math.min(prevDepth, queueCapacity);
@@ -306,6 +308,7 @@ export function stepSimulation(
       errorRate,
       queueDepth,
       queueCapacity,
+      drainCapacity,
       status,
       costMonthly,
     };
@@ -474,15 +477,41 @@ function generateFindings(
     }
 
     if (m.utilization >= 0.95 && m.incomingRps > 0) {
+      const isQueue = n.data.kind === 'queue';
+      const downstreamCap = m.drainCapacity ?? m.effectiveCapacity;
+      const brokerLimited = isQueue && m.effectiveCapacity < downstreamCap;
+      const capShown = isQueue ? (brokerLimited ? m.effectiveCapacity : downstreamCap) : m.effectiveCapacity;
+      const downConsumers = isQueue
+        ? edges
+            .filter((e) => e.source === n.id)
+            .map((e) => nodes.find((node) => node.id === e.target)?.data.label)
+            .filter((lbl): lbl is string => Boolean(lbl))
+        : [];
+      const queueHint =
+        isQueue && brokerLimited
+          ? `Scale ${n.data.label} replicas or increase broker capacity per replica.`
+          : isQueue && downConsumers.length > 0
+            ? `Scale downstream ${downConsumers.join(', ')} (or enable KEDA/HPA) to increase drain rate.`
+            : isQueue
+              ? 'Connect or scale downstream consumers to drain the queue.'
+              : n.data.kind === 'db'
+                ? 'Add a Redis Cache in front of Postgres or offload reads to a Read Replica.'
+                : `Scale ${n.data.label} from ${n.data.replicas} to ${Math.ceil(n.data.replicas * 1.6)} replicas (or enable HPA).`;
+
       findings.push({
         id: `sat-${n.id}`,
         severity: 'critical',
-        title: `${n.data.label} is saturated (${Math.round(m.utilization * 100)}%)`,
-        detail: `Receiving ${Math.round(m.incomingRps)} RPS against ${Math.round(m.effectiveCapacity)} RPS capacity.`,
-        recommendation:
-          n.data.kind === 'db'
-            ? 'Add a Redis Cache in front of Postgres or offload reads to a Read Replica.'
-            : `Scale ${n.data.label} from ${n.data.replicas} to ${Math.ceil(n.data.replicas * 1.6)} replicas.`,
+        title: isQueue
+          ? brokerLimited
+            ? `${n.data.label} broker saturated (${Math.round(m.utilization * 100)}%)`
+            : `${n.data.label} drain bottleneck (${Math.round(m.utilization * 100)}%)`
+          : `${n.data.label} is saturated (${Math.round(m.utilization * 100)}%)`,
+        detail: isQueue
+          ? brokerLimited
+            ? `Receiving ${Math.round(m.incomingRps)} RPS against ${Math.round(capShown)} RPS broker capacity (downstream drain capacity: ${Math.round(downstreamCap)} RPS).`
+            : `Receiving ${Math.round(m.incomingRps)} RPS against ${Math.round(capShown)} RPS downstream drain capacity (broker limit: ${Math.round(m.effectiveCapacity)} RPS).`
+          : `Receiving ${Math.round(m.incomingRps)} RPS against ${Math.round(capShown)} RPS capacity.`,
+        recommendation: queueHint,
         nodeId: n.id,
       });
     } else if (m.utilization >= 0.75 && m.incomingRps > 0) {
@@ -548,4 +577,74 @@ function generateFindings(
   // Sort critical first, then warning, then info.
   const rank = { critical: 0, warning: 1, info: 2 };
   return findings.sort((a, b) => rank[a.severity] - rank[b.severity]).slice(0, 6);
+}
+
+/**
+ * Simulates Kubernetes HPA / KEDA horizontal pod autoscaling with realistic cooldown ticks.
+ * Only applies to stateless/scalable components (api, lb, worker).
+ */
+export function isAutoScalableKind(kind: ArchNode['data']['kind']): boolean {
+  return kind === 'api' || kind === 'lb' || kind === 'worker';
+}
+
+export function stepAutoScaling(
+  nodes: ArchNode[],
+  metrics: Record<string, NodeMetrics>,
+  cooldowns: Record<string, number>,
+): {
+  replicaChanges: Record<string, number>;
+  nextCooldowns: Record<string, number>;
+  events: { nodeId: string; label: string; from: number; to: number }[];
+} {
+  const replicaChanges: Record<string, number> = {};
+  const nextCooldowns: Record<string, number> = {};
+  const events: { nodeId: string; label: string; from: number; to: number }[] = [];
+
+  for (const n of nodes) {
+    const policy = n.data.autoScale;
+    if (!policy?.enabled || !isAutoScalableKind(n.data.kind) || n.data.failed) continue;
+    const m = metrics[n.id];
+    if (!m) continue;
+
+    const rem = cooldowns[n.id] ?? 0;
+    if (rem > 0) {
+      nextCooldowns[n.id] = rem - 1;
+      continue;
+    }
+
+    const cur = Math.max(1, Math.round(n.data.replicas));
+    const min = Math.max(1, Math.round(policy.minReplicas));
+    const max = Math.max(min, Math.round(policy.maxReplicas));
+    const target = clamp(policy.targetUtilization, 0.4, 0.95);
+
+    // Reconcile replicas into configured [min, max] bounds first.
+    if (cur < min) {
+      replicaChanges[n.id] = min;
+      nextCooldowns[n.id] = 1;
+      events.push({ nodeId: n.id, label: n.data.label, from: cur, to: min });
+      continue;
+    }
+    if (cur > max) {
+      replicaChanges[n.id] = max;
+      nextCooldowns[n.id] = 1;
+      events.push({ nodeId: n.id, label: n.data.label, from: cur, to: max });
+      continue;
+    }
+
+    if (m.utilization > target + 0.08 && cur < max) {
+      // Scale up faster when severely saturated, simulating HPA desiredReplicas math.
+      const desired = Math.min(max, Math.ceil(cur * (m.utilization / target)));
+      const next = Math.max(cur + 1, Math.min(max, desired > cur + 2 ? cur + 2 : desired));
+      replicaChanges[n.id] = next;
+      nextCooldowns[n.id] = 2; // Pod startup / stabilization delay
+      events.push({ nodeId: n.id, label: n.data.label, from: cur, to: next });
+    } else if (m.utilization < target * 0.55 && cur > min) {
+      const next = Math.max(min, cur - 1);
+      replicaChanges[n.id] = next;
+      nextCooldowns[n.id] = 4; // Longer scale-down stabilization window
+      events.push({ nodeId: n.id, label: n.data.label, from: cur, to: next });
+    }
+  }
+
+  return { replicaChanges, nextCooldowns, events };
 }

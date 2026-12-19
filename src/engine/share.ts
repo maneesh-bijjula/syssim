@@ -89,6 +89,30 @@ function validateNode(raw: unknown): ArchNode | null {
     if (typeof d.subtitle !== 'string' || d.subtitle.length > 160) return null;
     data.subtitle = d.subtitle;
   }
+  if (d.autoScale !== undefined) {
+    if (!isRecord(d.autoScale)) return null;
+    const as = d.autoScale;
+    if (
+      typeof as.enabled !== 'boolean' ||
+      !isFiniteNumber(as.minReplicas) ||
+      as.minReplicas < 1 ||
+      as.minReplicas > 50 ||
+      !isFiniteNumber(as.maxReplicas) ||
+      as.maxReplicas < as.minReplicas ||
+      as.maxReplicas > 50 ||
+      !isFiniteNumber(as.targetUtilization) ||
+      as.targetUtilization < 0.4 ||
+      as.targetUtilization > 0.95
+    ) {
+      return null;
+    }
+    data.autoScale = {
+      enabled: as.enabled,
+      minReplicas: Math.round(as.minReplicas),
+      maxReplicas: Math.round(as.maxReplicas),
+      targetUtilization: as.targetUtilization,
+    };
+  }
 
   return {
     id: raw.id,

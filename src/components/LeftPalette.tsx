@@ -1,4 +1,4 @@
-import { Flame, Plus, RotateCcw, Skull, Snowflake, TrendingUp } from 'lucide-react';
+import { Flame, RotateCcw, Skull, Snowflake, TrendingUp, X } from 'lucide-react';
 import { NODE_CATALOG, PALETTE_ORDER } from '../engine/catalog';
 import type { ChaosState, NodeKind } from '../engine/types';
 import { ACCENT_CLASSES, NodeIcon } from './icons';
@@ -13,6 +13,7 @@ interface LeftPaletteProps {
   onClearChaos: () => void;
   hasKilledDb: boolean;
   hasActiveCache: boolean;
+  onCloseMobile?: () => void;
 }
 
 export function LeftPalette({
@@ -25,18 +26,32 @@ export function LeftPalette({
   onClearChaos,
   hasKilledDb,
   hasActiveCache,
+  onCloseMobile,
 }: LeftPaletteProps) {
   return (
-    <aside className="flex w-60 shrink-0 flex-col overflow-y-auto border-r border-slate-800/90 bg-slate-950/80 p-3">
-      {/* Component Palette */}
-      <div className="mb-4">
+    <aside className="flex h-full w-60 shrink-0 select-none flex-col overflow-y-auto border-r border-slate-800/90 bg-slate-950/95 p-3 backdrop-blur">
+      {onCloseMobile && (
+        <div className="mb-2 flex items-center justify-between lg:hidden">
+          <span className="text-xs font-semibold text-white">Components &amp; Chaos</span>
+          <button
+            onClick={onCloseMobile}
+            className="rounded-md border border-slate-800 p-1 text-slate-400 hover:text-white"
+            aria-label="Close palette"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
+
+      {/* Compact 2-column Component Palette so Chaos Lab fits above the fold */}
+      <div className="mb-3">
         <div className="mb-2 flex items-center justify-between">
           <h2 className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
             Components
           </h2>
           <span className="text-[10px] text-slate-500">Click to add</span>
         </div>
-        <div className="grid grid-cols-1 gap-1.5">
+        <div className="grid grid-cols-2 gap-1.5">
           {PALETTE_ORDER.map((kind) => {
             const entry = NODE_CATALOG[kind];
             const accent = ACCENT_CLASSES[kind];
@@ -44,15 +59,22 @@ export function LeftPalette({
               <button
                 key={kind}
                 onClick={() => onAddNode(kind)}
-                className="group flex items-center gap-2.5 rounded-lg border border-slate-800/80 bg-slate-900/60 px-2.5 py-1.5 text-left transition hover:border-slate-600 hover:bg-slate-800/80"
+                title={entry.description}
+                className="group flex flex-col items-start gap-1 rounded-lg border border-slate-800/80 bg-slate-900/60 px-2 py-1.5 text-left transition hover:border-slate-600 hover:bg-slate-800/80"
               >
-                <div className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-md ${accent.bg} ${accent.text}`}>
-                  <NodeIcon kind={kind} className="h-3.5 w-3.5" />
+                <div className="flex w-full items-center justify-between">
+                  <div
+                    className={`flex h-6 w-6 items-center justify-center rounded-md ${accent.bg} ${accent.text}`}
+                  >
+                    <NodeIcon kind={kind} className="h-3.5 w-3.5" />
+                  </div>
+                  <span className="text-xs font-semibold text-slate-600 transition group-hover:text-sky-400">
+                    +
+                  </span>
                 </div>
-                <span className="flex-1 truncate text-xs font-medium text-slate-200">
-                  {entry.name}
+                <span className="w-full truncate text-[11px] font-medium text-slate-200">
+                  {entry.shortLabel}
                 </span>
-                <Plus className="h-3.5 w-3.5 text-slate-500 transition group-hover:text-sky-400" />
               </button>
             );
           })}
@@ -77,7 +99,7 @@ export function LeftPalette({
         </div>
 
         {/* Traffic Slider */}
-        <div className="mb-3 rounded-lg border border-slate-800 bg-slate-900/70 p-2.5">
+        <div className="mb-2.5 rounded-lg border border-slate-800 bg-slate-900/70 p-2.5">
           <div className="mb-1.5 flex items-center justify-between text-[11px]">
             <span className="font-medium text-slate-300">Traffic Load</span>
             <span className="font-mono font-semibold text-sky-400">
@@ -163,8 +185,8 @@ export function LeftPalette({
         </div>
       </div>
 
-      <p className="mt-auto pt-4 text-[10px] leading-relaxed text-slate-500">
-        Tip: Drag from a node&apos;s right dot to another node&apos;s left dot to connect. Press Backspace to delete a selection.
+      <p className="mt-auto pt-3 text-[10px] leading-relaxed text-slate-500">
+        Drag between dots to connect. Click an edge to edit its label or traffic split.
       </p>
     </aside>
   );
