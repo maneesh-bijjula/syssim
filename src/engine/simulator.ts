@@ -192,10 +192,13 @@ export function stepSimulation(
   }
 
   let totalDroppedRps = 0;
+  let totalServedRps = 0;
   let totalQueueDepth = 0;
   let totalCostMonthly = 0;
+  const processed = new Set<string>();
 
   for (const id of order) {
+    processed.add(id);
     const node = nodeMap.get(id)!;
     const d = node.data;
     const replicas = Math.max(0, Math.round(d.replicas));
@@ -309,18 +312,44 @@ export function stepSimulation(
 
     // Route outgoing traffic along outgoing edges.
     const children = outEdges.get(id) ?? [];
-    if (children.length === 0) continue;
 
-    // Assign weights: if explicit weights exist with positive total use them; otherwise split evenly.
-    const hasExplicitWeight = children.some((e) => typeof e.weight === 'number');
-    let rawWeights = children.map((e) =>
-      hasExplicitWeight ? Math.max(0, e.weight ?? 0) : 1,
-    );
-    let weightSum = rawWeights.reduce((a, b) => a + b, 0);
-    if (weightSum <= 0) {
-      rawWeights = children.map(() => 1);
-      weightSum = children.length;
+    // Count actually completed work: cache/CDN hits plus outgoing traffic leaving sink nodes.
+    // (Disconnected client nodes with no outgoing edges do not count as served throughput.)
+    if (d.kind === 'cdn' || d.kind === 'cache') {
+      totalServedRps += cacheHitRps;
     }
+    if (children.length === 0) {
+      if (d.kind !== 'client') totalServedRps += outgoingRps;
+      continue;
+    }
+
+    // Assign weights:
+    // - No explicit weights: split evenly across all siblings.
+    // - All weighted: use explicit weights (falling back to even split if sum is 0).
+    // - Mixed weighted/unweighted: allocate remaining (1 - explicitSum) evenly when explicitSum < 1,
+    //   otherwise give each unweighted sibling the average explicit weight (or 1 if explicitSum is 0).
+    const explicitWeights = children.map((e) =>
+      typeof e.weight === 'number' ? Math.max(0, e.weight) : null,
+    );
+    const explicitCount = explicitWeights.filter((w) => w !== null).length;
+    const implicitCount = children.length - explicitCount;
+    const explicitSum = explicitWeights.reduce<number>((sum, w) => sum + (w ?? 0), 0);
+
+    let rawWeights: number[];
+    if (explicitCount === 0) {
+      rawWeights = children.map(() => 1);
+    } else if (implicitCount === 0) {
+      rawWeights = explicitSum > 0 ? explicitWeights.map((w) => w ?? 0) : children.map(() => 1);
+    } else {
+      const implicitWeight =
+        explicitSum > 0 && explicitSum < 1
+          ? (1 - explicitSum) / implicitCount
+          : explicitSum > 0
+            ? explicitSum / explicitCount
+            : 1;
+      rawWeights = explicitWeights.map((w) => (w === null ? implicitWeight : w));
+    }
+    const weightSum = rawWeights.reduce((a, b) => a + b, 0) || children.length;
 
     for (let i = 0; i < children.length; i++) {
       const edge = children[i];
@@ -329,11 +358,14 @@ export function stepSimulation(
       const edgeDrop = droppedRps * frac;
       const targetNode = nodeMap.get(edge.target)!;
 
-      incoming.set(edge.target, (incoming.get(edge.target) ?? 0) + edgeRps);
-      pathLatency.set(
-        edge.target,
-        Math.max(pathLatency.get(edge.target) ?? 0, myPathLatency),
-      );
+      // Do not mutate already-evaluated nodes when a caller passes a cyclic graph directly.
+      if (!processed.has(edge.target)) {
+        incoming.set(edge.target, (incoming.get(edge.target) ?? 0) + edgeRps);
+        pathLatency.set(
+          edge.target,
+          Math.max(pathLatency.get(edge.target) ?? 0, myPathLatency),
+        );
+      }
 
       let edgeStatus: EdgeMetrics['status'] = 'idle';
       if (d.failed || targetNode.data.failed) edgeStatus = 'failed';
@@ -352,7 +384,7 @@ export function stepSimulation(
   }
 
   const effectiveDropped = Math.min(totalIncomingRps, totalDroppedRps);
-  const throughputRps = Math.max(0, totalIncomingRps - effectiveDropped);
+  const throughputRps = Math.max(0, totalServedRps);
   const errorRate = totalIncomingRps > 0 ? clamp(effectiveDropped / totalIncomingRps, 0, 1) : 0;
   const availabilityPct = clamp((1 - errorRate) * 100, 0, 100);
 

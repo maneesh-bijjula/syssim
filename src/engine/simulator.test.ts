@@ -484,4 +484,124 @@ describe('SysSim simulation engine', () => {
     expect(result.nodes.a1.incomingRps).toBeCloseTo(200, 0);
     expect(result.nodes.a2.incomingRps).toBeCloseTo(200, 0);
   });
+
+  it('allocates remaining traffic across unweighted siblings when weights are mixed', () => {
+    const nodes: ArchNode[] = [
+      {
+        id: 'c',
+        position: { x: 0, y: 0 },
+        data: {
+          label: 'Client',
+          kind: 'client',
+          replicas: 1,
+          capacityPerReplica: 10000,
+          baseLatencyMs: 0,
+          costPerReplica: 0,
+          rps: 1000,
+        },
+      },
+      {
+        id: 'a1',
+        position: { x: 200, y: 0 },
+        data: {
+          label: 'Weighted',
+          kind: 'api',
+          replicas: 2,
+          capacityPerReplica: 1000,
+          baseLatencyMs: 5,
+          costPerReplica: 50,
+        },
+      },
+      {
+        id: 'a2',
+        position: { x: 200, y: 120 },
+        data: {
+          label: 'Unweighted 1',
+          kind: 'api',
+          replicas: 2,
+          capacityPerReplica: 1000,
+          baseLatencyMs: 5,
+          costPerReplica: 50,
+        },
+      },
+      {
+        id: 'a3',
+        position: { x: 200, y: 240 },
+        data: {
+          label: 'Unweighted 2',
+          kind: 'api',
+          replicas: 2,
+          capacityPerReplica: 1000,
+          baseLatencyMs: 5,
+          costPerReplica: 50,
+        },
+      },
+    ];
+    const edges: ArchEdge[] = [
+      { id: 'e1', source: 'c', target: 'a1', weight: 0.6 },
+      { id: 'e2', source: 'c', target: 'a2' },
+      { id: 'e3', source: 'c', target: 'a3' },
+    ];
+
+    const { result } = stepSimulation(nodes, edges, baseChaos, createInitialSimState());
+    expect(result.nodes.a1.incomingRps).toBeCloseTo(600, 0);
+    expect(result.nodes.a2.incomingRps).toBeCloseTo(200, 0);
+    expect(result.nodes.a3.incomingRps).toBeCloseTo(200, 0);
+    expect(result.throughputRps).toBeCloseTo(1000, 0);
+  });
+
+  it('reports drained sink traffic rather than accepted ingress when a queue is backlogged', () => {
+    const nodes: ArchNode[] = [
+      {
+        id: 'c',
+        position: { x: 0, y: 0 },
+        data: {
+          label: 'Client',
+          kind: 'client',
+          replicas: 1,
+          capacityPerReplica: 10000,
+          baseLatencyMs: 0,
+          costPerReplica: 0,
+          rps: 500,
+        },
+      },
+      {
+        id: 'q',
+        position: { x: 200, y: 0 },
+        data: {
+          label: 'Queue',
+          kind: 'queue',
+          replicas: 1,
+          capacityPerReplica: 2000,
+          baseLatencyMs: 2,
+          maxQueueDepth: 5000,
+          costPerReplica: 50,
+        },
+      },
+      {
+        id: 'w',
+        position: { x: 400, y: 0 },
+        data: {
+          label: 'Worker',
+          kind: 'worker',
+          replicas: 1,
+          capacityPerReplica: 100,
+          baseLatencyMs: 20,
+          costPerReplica: 40,
+        },
+      },
+    ];
+    const edges: ArchEdge[] = [
+      { id: 'e1', source: 'c', target: 'q' },
+      { id: 'e2', source: 'q', target: 'w' },
+    ];
+
+    const { result } = stepSimulation(nodes, edges, baseChaos, createInitialSimState(), 0.5);
+    expect(result.nodes.q.queueDepth).toBeCloseTo(200, 0);
+    expect(result.nodes.q.droppedRps).toBe(0);
+    expect(result.nodes.q.outgoingRps).toBeCloseTo(100, 0);
+    // Worker is at 100% utilization (6% timeout error at saturation), so actual completed throughput is 94 RPS (not 500).
+    expect(result.throughputRps).toBeCloseTo(result.nodes.w.outgoingRps, 2);
+    expect(result.throughputRps).toBeLessThanOrEqual(100);
+  });
 });
