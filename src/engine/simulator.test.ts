@@ -10,7 +10,7 @@ const baseChaos: ChaosState = {
   slowWorkers: false,
 };
 
-describe('SysSim simulation engine', () => {
+describe('System Design Simulator engine', () => {
   it('routes traffic through all built-in templates cleanly under baseline load', () => {
     for (const tpl of SIM_TEMPLATES) {
       const { result } = stepSimulation(

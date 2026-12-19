@@ -270,7 +270,7 @@ function SimulatorCanvas() {
         return;
       }
       if (wouldCreateCycle(edges, connection.source, connection.target)) {
-        showNotice('Cycle blocked: SysSim models directed acyclic flows.');
+        showNotice('Cycle blocked: the simulator models directed acyclic flows.');
         return;
       }
       setEdges((eds) =>
@@ -442,7 +442,7 @@ function SimulatorCanvas() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `${archName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.syssim.json`;
+    a.download = `${archName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.architecture.json`;
     a.click();
     URL.revokeObjectURL(url);
   }, [archName, chaos.trafficMultiplier, nodes, edges]);

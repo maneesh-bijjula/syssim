@@ -39,13 +39,15 @@ export function TopBar({
         </div>
         <div className="leading-tight">
           <div className="flex items-center gap-2">
-            <span className="text-sm font-bold tracking-tight text-white">SysSim</span>
+            <span className="text-sm font-bold tracking-tight text-white">
+              System Design Simulator
+            </span>
             <span className="rounded-full border border-sky-500/30 bg-sky-500/10 px-1.5 py-0.5 text-[10px] font-medium text-sky-300">
               Live
             </span>
           </div>
           <p className="hidden text-[11px] text-slate-400 sm:block">
-            System Design &amp; Failure Simulator
+            Architecture, Traffic &amp; Chaos Lab
           </p>
         </div>
 
@@ -147,7 +149,7 @@ export function TopBar({
         </button>
 
         <a
-          href="https://github.com/maneesh-bijjula/syssim"
+          href="https://github.com/maneesh-bijjula/system-design-simulator"
           target="_blank"
           rel="noreferrer"
           className="hidden rounded-lg border border-slate-800 bg-slate-900 p-1.5 text-slate-400 transition hover:border-slate-700 hover:text-white md:flex"
