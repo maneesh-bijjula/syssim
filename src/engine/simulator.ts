@@ -517,7 +517,7 @@ function generateFindings(
       severity: 'warning',
       title: 'Feedback cycle detected',
       detail:
-        'SysSim evaluates directed acyclic flows in a single pass, so traffic looping back to an earlier node is not re-evaluated.',
+        'The simulator evaluates directed acyclic flows in a single pass, so traffic looping back to an earlier node is not re-evaluated.',
       recommendation: 'Remove the back-edge to restore accurate traffic propagation.',
     });
   }

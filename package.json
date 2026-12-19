@@ -1,9 +1,19 @@
 {
-  "name": "syssim",
+  "name": "system-design-simulator",
   "private": true,
   "version": "1.0.0",
   "type": "module",
-  "description": "Interactive system design whiteboard with real-time traffic, queueing, latency, and chaos failure simulation.",
+  "description": "Interactive system design and failure simulator with real-time traffic propagation, queueing, latency modeling, chaos testing, and shareable architecture links.",
+  "license": "MIT",
+  "author": "Maneesh Bijjula",
+  "homepage": "https://maneesh-bijjula.github.io/system-design-simulator/",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/maneesh-bijjula/system-design-simulator.git"
+  },
+  "bugs": {
+    "url": "https://github.com/maneesh-bijjula/system-design-simulator/issues"
+  },
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
