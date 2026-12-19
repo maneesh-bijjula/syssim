@@ -625,7 +625,7 @@ describe('System Design Simulator engine', () => {
     expect(qMetric.drainCapacity!).toBeLessThan(qMetric.effectiveCapacity);
     const finding = result.findings.find((f) => f.id === 'sat-queue');
     if (finding) {
-      expect(finding.detail).toContain('worker drain capacity');
+      expect(finding.detail).toContain('downstream drain capacity');
     }
   });
 
@@ -716,6 +716,12 @@ describe('System Design Simulator engine', () => {
     };
     const down = stepAutoScaling([scaledNode], idleMetrics, {});
     expect(down.replicaChanges.api).toBe(3);
+
+    // Reconcile immediately into [min, max] bounds when out of range.
+    const belowMin = { ...apiNode, data: { ...apiNode.data, replicas: 1 } };
+    expect(stepAutoScaling([belowMin], idleMetrics, {}).replicaChanges.api).toBe(2);
+    const aboveMax = { ...apiNode, data: { ...apiNode.data, replicas: 9 } };
+    expect(stepAutoScaling([aboveMax], hotMetrics, {}).replicaChanges.api).toBe(6);
   });
 
   it('evaluates System Design Challenge SLAs and validates autoScale in share URLs', () => {

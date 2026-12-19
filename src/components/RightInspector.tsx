@@ -490,7 +490,8 @@ export function RightInspector({
                           max={autoScale.maxReplicas}
                           value={autoScale.minReplicas}
                           onChange={(e) => {
-                            const min = Math.max(1, parseInt(e.target.value || '1', 10));
+                            const raw = parseInt(e.target.value || '1', 10);
+                            const min = Number.isNaN(raw) ? 1 : Math.min(20, Math.max(1, raw));
                             onUpdateNode(selectedNode.id, {
                               autoScale: {
                                 ...autoScale,

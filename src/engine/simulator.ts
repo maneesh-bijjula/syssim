@@ -238,7 +238,7 @@ export function stepSimulation(
       const prevDepth = prevState.queueDepths[id] ?? 0;
       const drainCap = queueDrainCapacity.get(id) ?? effectiveCapacity;
       const maxPull = Math.min(effectiveCapacity, Math.max(drainCap, 0));
-      drainCapacity = maxPull;
+      drainCapacity = drainCap;
 
       if (dtSeconds <= 0) {
         queueDepth = Math.min(prevDepth, queueCapacity);
@@ -478,30 +478,38 @@ function generateFindings(
 
     if (m.utilization >= 0.95 && m.incomingRps > 0) {
       const isQueue = n.data.kind === 'queue';
-      const capShown = isQueue ? (m.drainCapacity ?? 0) : m.effectiveCapacity;
-      const downWorkers = isQueue
+      const downstreamCap = m.drainCapacity ?? m.effectiveCapacity;
+      const brokerLimited = isQueue && m.effectiveCapacity < downstreamCap;
+      const capShown = isQueue ? (brokerLimited ? m.effectiveCapacity : downstreamCap) : m.effectiveCapacity;
+      const downConsumers = isQueue
         ? edges
             .filter((e) => e.source === n.id)
             .map((e) => nodes.find((node) => node.id === e.target)?.data.label)
             .filter((lbl): lbl is string => Boolean(lbl))
         : [];
       const queueHint =
-        isQueue && downWorkers.length > 0
-          ? `Scale downstream ${downWorkers.join(', ')} (or enable KEDA/HPA) to increase drain rate.`
-          : isQueue
-            ? 'Connect or scale downstream workers to drain the queue.'
-            : n.data.kind === 'db'
-              ? 'Add a Redis Cache in front of Postgres or offload reads to a Read Replica.'
-              : `Scale ${n.data.label} from ${n.data.replicas} to ${Math.ceil(n.data.replicas * 1.6)} replicas (or enable HPA).`;
+        isQueue && brokerLimited
+          ? `Scale ${n.data.label} replicas or increase broker capacity per replica.`
+          : isQueue && downConsumers.length > 0
+            ? `Scale downstream ${downConsumers.join(', ')} (or enable KEDA/HPA) to increase drain rate.`
+            : isQueue
+              ? 'Connect or scale downstream consumers to drain the queue.'
+              : n.data.kind === 'db'
+                ? 'Add a Redis Cache in front of Postgres or offload reads to a Read Replica.'
+                : `Scale ${n.data.label} from ${n.data.replicas} to ${Math.ceil(n.data.replicas * 1.6)} replicas (or enable HPA).`;
 
       findings.push({
         id: `sat-${n.id}`,
         severity: 'critical',
         title: isQueue
-          ? `${n.data.label} drain bottleneck (${Math.round(m.utilization * 100)}%)`
+          ? brokerLimited
+            ? `${n.data.label} broker saturated (${Math.round(m.utilization * 100)}%)`
+            : `${n.data.label} drain bottleneck (${Math.round(m.utilization * 100)}%)`
           : `${n.data.label} is saturated (${Math.round(m.utilization * 100)}%)`,
         detail: isQueue
-          ? `Receiving ${Math.round(m.incomingRps)} RPS against ${Math.round(capShown)} RPS worker drain capacity (broker limit: ${Math.round(m.effectiveCapacity)} RPS).`
+          ? brokerLimited
+            ? `Receiving ${Math.round(m.incomingRps)} RPS against ${Math.round(capShown)} RPS broker capacity (downstream drain capacity: ${Math.round(downstreamCap)} RPS).`
+            : `Receiving ${Math.round(m.incomingRps)} RPS against ${Math.round(capShown)} RPS downstream drain capacity (broker limit: ${Math.round(m.effectiveCapacity)} RPS).`
           : `Receiving ${Math.round(m.incomingRps)} RPS against ${Math.round(capShown)} RPS capacity.`,
         recommendation: queueHint,
         nodeId: n.id,
@@ -608,6 +616,20 @@ export function stepAutoScaling(
     const min = Math.max(1, Math.round(policy.minReplicas));
     const max = Math.max(min, Math.round(policy.maxReplicas));
     const target = clamp(policy.targetUtilization, 0.4, 0.95);
+
+    // Reconcile replicas into configured [min, max] bounds first.
+    if (cur < min) {
+      replicaChanges[n.id] = min;
+      nextCooldowns[n.id] = 1;
+      events.push({ nodeId: n.id, label: n.data.label, from: cur, to: min });
+      continue;
+    }
+    if (cur > max) {
+      replicaChanges[n.id] = max;
+      nextCooldowns[n.id] = 1;
+      events.push({ nodeId: n.id, label: n.data.label, from: cur, to: max });
+      continue;
+    }
 
     if (m.utilization > target + 0.08 && cur < max) {
       // Scale up faster when severely saturated, simulating HPA desiredReplicas math.
