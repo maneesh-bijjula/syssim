@@ -165,7 +165,8 @@ describe('SysSim simulation engine', () => {
       nodes: tpl.nodes,
       edges: tpl.edges,
     });
-    const decoded = decodeArchitectureFromHash(hash);
+    expect(hash).not.toBeNull();
+    const decoded = decodeArchitectureFromHash(hash!);
     expect(decoded).not.toBeNull();
     expect(decoded!.name).toBe(tpl.name);
     expect(decoded!.trafficMultiplier).toBe(2.5);
@@ -351,5 +352,86 @@ describe('SysSim simulation engine', () => {
       createInitialSimState(),
     );
     expect(shortenerResult.findings.some((f) => f.id === 'cache-cold')).toBe(true);
+  });
+
+  it('returns zero drain capacity for zero-replica downstream nodes and avoids NaN at dt=0', () => {
+    const nodes: ArchNode[] = [
+      {
+        id: 'c',
+        position: { x: 0, y: 0 },
+        data: {
+          label: 'Client',
+          kind: 'client',
+          replicas: 1,
+          capacityPerReplica: 10000,
+          baseLatencyMs: 0,
+          costPerReplica: 0,
+          rps: 200,
+        },
+      },
+      {
+        id: 'q',
+        position: { x: 200, y: 0 },
+        data: {
+          label: 'Queue',
+          kind: 'queue',
+          replicas: 1,
+          capacityPerReplica: 1000,
+          baseLatencyMs: 2,
+          maxQueueDepth: 500,
+          costPerReplica: 40,
+        },
+      },
+      {
+        id: 'w',
+        position: { x: 400, y: 0 },
+        data: {
+          label: 'Worker',
+          kind: 'worker',
+          replicas: 0,
+          capacityPerReplica: 500,
+          baseLatencyMs: 20,
+          costPerReplica: 30,
+        },
+      },
+    ];
+    const edges: ArchEdge[] = [
+      { id: 'e1', source: 'c', target: 'q' },
+      { id: 'e2', source: 'q', target: 'w' },
+    ];
+
+    const { result, nextState } = stepSimulation(nodes, edges, baseChaos, createInitialSimState(), 0.5);
+    expect(result.nodes.q.outgoingRps).toBe(0);
+    expect(nextState.queueDepths.q).toBeCloseTo(100, 0);
+
+    const paused = stepSimulation(nodes, edges, baseChaos, nextState, 0).result;
+    expect(Number.isFinite(paused.nodes.q.outgoingRps)).toBe(true);
+    expect(Number.isFinite(paused.nodes.q.droppedRps)).toBe(true);
+    expect(Number.isFinite(paused.p95Ms)).toBe(true);
+    expect(paused.nodes.q.queueDepth).toBeCloseTo(100, 0);
+  });
+
+  it('returns null from encodeArchitectureToHash when payload exceeds the decoder limit', () => {
+    const nodes: ArchNode[] = Array.from({ length: 100 }, (_, i) => ({
+      id: `n-${i}-${'x'.repeat(80)}`,
+      position: { x: i * 10, y: 0 },
+      data: {
+        label: `Node ${i} ${'L'.repeat(100)}`,
+        kind: 'api' as const,
+        replicas: 1,
+        capacityPerReplica: 100,
+        baseLatencyMs: 10,
+        costPerReplica: 50,
+        subtitle: 'S'.repeat(150),
+      },
+    }));
+    const oversized = encodeArchitectureToHash({
+      v: 1,
+      name: 'Oversized',
+      trafficMultiplier: 1,
+      nodes,
+      edges: [],
+    });
+    expect(oversized).toBeNull();
   });
 });

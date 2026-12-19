@@ -18,7 +18,7 @@ import { BottomMetrics } from './components/BottomMetrics';
 import { InfraNode, type FlowNodeData } from './components/InfraNode';
 import { LeftPalette } from './components/LeftPalette';
 import { RightInspector } from './components/RightInspector';
-import { TopBar } from './components/TopBar';
+import { CUSTOM_TEMPLATE_ID, TopBar } from './components/TopBar';
 import { TrafficEdge, type FlowEdgeData } from './components/TrafficEdge';
 import { NODE_CATALOG } from './engine/catalog';
 import { decodeArchitectureFromHash, encodeArchitectureToHash } from './engine/share';
@@ -80,7 +80,7 @@ function loadInitial() {
   const shared = decodeArchitectureFromHash(window.location.hash);
   if (shared) {
     return {
-      templateId: SIM_TEMPLATES[0].id,
+      templateId: CUSTOM_TEMPLATE_ID,
       name: shared.name,
       trafficMultiplier: shared.trafficMultiplier,
       nodes: shared.nodes,
@@ -134,16 +134,19 @@ function SimulatorCanvas() {
   );
 
   // Sync refs for interval loop without resetting timer every frame.
+  // When paused, immediately recompute a zero-elapsed snapshot so edits stay live.
   useEffect(() => {
-    archRef.current = {
-      nodes: toArchNodes(nodes),
-      edges: toArchEdges(edges).map((e) => ({
-        ...e,
-        weight: edgeWeightsRef.current.get(e.id),
-      })),
-      chaos,
-    };
-  }, [nodes, edges, chaos]);
+    const aNodes = toArchNodes(nodes);
+    const aEdges = toArchEdges(edges).map((e) => ({
+      ...e,
+      weight: edgeWeightsRef.current.get(e.id),
+    }));
+    archRef.current = { nodes: aNodes, edges: aEdges, chaos };
+    if (!running) {
+      const { result } = stepSimulation(aNodes, aEdges, chaos, simStateRef.current, 0);
+      setSimulation(result);
+    }
+  }, [nodes, edges, chaos, running]);
 
   const initialSim = useMemo(
     () =>
@@ -389,16 +392,27 @@ function SimulatorCanvas() {
   }, [setNodes]);
 
   const handleShare = useCallback(async () => {
+    const safeNodes = toArchNodes(nodes).map((n) => ({
+      ...n,
+      data: {
+        ...n.data,
+        label: n.data.label.trim().slice(0, 120) || NODE_CATALOG[n.data.kind].name,
+      },
+    }));
     const hash = encodeArchitectureToHash({
       v: 1,
-      name: archName,
+      name: archName.trim().slice(0, 120) || 'Shared Architecture',
       trafficMultiplier: chaos.trafficMultiplier,
-      nodes: toArchNodes(nodes),
+      nodes: safeNodes,
       edges: toArchEdges(edges).map((e) => ({
         ...e,
         weight: edgeWeightsRef.current.get(e.id),
       })),
     });
+    if (!hash) {
+      showNotice('Architecture is too large for a share link. Use Export JSON instead.');
+      return;
+    }
     const url = `${window.location.origin}${window.location.pathname}${hash}`;
     window.history.replaceState(null, '', hash);
     let nextStatus: 'copied' | 'updated' = 'updated';
@@ -433,10 +447,28 @@ function SimulatorCanvas() {
     URL.revokeObjectURL(url);
   }, [archName, chaos.trafficMultiplier, nodes, edges]);
 
+  const handleReset = useCallback(() => {
+    if (activeTemplateId === CUSTOM_TEMPLATE_ID) {
+      edgeWeightsRef.current = new Map(initial.edges.map((e) => [e.id, e.weight]));
+      setNodes(toFlowNodes(initial.nodes));
+      setEdges(toFlowEdges(initial.edges));
+      setSelectedNodeId(null);
+      simStateRef.current = createInitialSimState();
+      setChaos({
+        trafficMultiplier: initial.trafficMultiplier,
+        cacheWarmth: 1,
+        slowWorkers: false,
+      });
+      return;
+    }
+    handleSelectTemplate(activeTemplateId);
+  }, [activeTemplateId, initial, setNodes, setEdges, handleSelectTemplate]);
+
   return (
     <div className="flex h-full w-full flex-col bg-slate-950">
       <TopBar
         activeTemplateId={activeTemplateId}
+        customLabel={archName}
         onSelectTemplate={handleSelectTemplate}
         running={running}
         onToggleRunning={() => setRunning((r) => !r)}
@@ -445,7 +477,7 @@ function SimulatorCanvas() {
         onShare={handleShare}
         shareStatus={shareStatus}
         onExportJson={handleExportJson}
-        onReset={() => handleSelectTemplate(activeTemplateId)}
+        onReset={handleReset}
       />
 
       <div className="flex min-h-0 flex-1 overflow-hidden">

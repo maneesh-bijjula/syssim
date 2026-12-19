@@ -182,11 +182,11 @@ export function stepSimulation(
   for (const n of nodes) {
     if (n.data.kind !== 'queue') continue;
     const downstream = (outEdges.get(n.id) ?? []).map((e) => nodeMap.get(e.target)!);
-    const workers = downstream.filter((d) => !d.data.failed);
+    const workers = downstream.filter((d) => !d.data.failed && Math.round(d.data.replicas) > 0);
     const drain = workers.reduce((sum, w) => {
       const slow = w.data.kind === 'worker' && chaos.slowWorkers ? 0.35 : 1;
       const mult = (w.data.latencyMultiplier ?? 1) > 1 ? 1 / (w.data.latencyMultiplier ?? 1) : 1;
-      return sum + Math.max(1, w.data.replicas) * w.data.capacityPerReplica * slow * mult;
+      return sum + Math.round(w.data.replicas) * w.data.capacityPerReplica * slow * mult;
     }, 0);
     queueDrainCapacity.set(n.id, drain);
   }
@@ -234,21 +234,29 @@ export function stepSimulation(
       const prevDepth = prevState.queueDepths[id] ?? 0;
       const drainCap = queueDrainCapacity.get(id) ?? effectiveCapacity;
       const maxPull = Math.min(effectiveCapacity, Math.max(drainCap, 0));
-      const available = prevDepth + rpsIn * dtSeconds;
-      const drained = Math.min(available, maxPull * dtSeconds);
-      const rawNextDepth = available - drained;
 
-      if (rawNextDepth > queueCapacity) {
-        const overflow = rawNextDepth - queueCapacity;
-        droppedRps = overflow / dtSeconds;
-        queueDepth = queueCapacity;
+      if (dtSeconds <= 0) {
+        queueDepth = Math.min(prevDepth, queueCapacity);
+        outgoingRps = Math.min(rpsIn, maxPull);
+        droppedRps = queueDepth >= queueCapacity ? Math.max(0, rpsIn - outgoingRps) : 0;
       } else {
-        queueDepth = rawNextDepth;
+        const available = prevDepth + rpsIn * dtSeconds;
+        const drained = Math.min(available, maxPull * dtSeconds);
+        const rawNextDepth = available - drained;
+
+        if (rawNextDepth > queueCapacity) {
+          const overflow = rawNextDepth - queueCapacity;
+          droppedRps = overflow / dtSeconds;
+          queueDepth = queueCapacity;
+        } else {
+          queueDepth = rawNextDepth;
+        }
+        outgoingRps = drained / dtSeconds;
       }
+
       nextQueueDepths[id] = queueDepth;
       totalQueueDepth += queueDepth;
 
-      outgoingRps = drained / dtSeconds;
       utilization = maxPull > 0 ? rpsIn / maxPull : rpsIn > 0 ? 2 : 0;
       const queueWaitMs =
         maxPull > 0 ? (queueDepth / maxPull) * 1000 : queueDepth > 0 ? 5000 : 0;

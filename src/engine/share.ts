@@ -10,7 +10,8 @@ export interface SharedArchitecture {
   edges: ArchEdge[];
 }
 
-const MAX_ENCODED_LENGTH = 32_768;
+export const MAX_ENCODED_LENGTH = 65_536;
+export const MAX_LABEL_LENGTH = 120;
 const MAX_NODES = 100;
 const MAX_EDGES = 200;
 
@@ -37,7 +38,9 @@ function validateNode(raw: unknown): ArchNode | null {
   if (!isRecord(raw.data)) return null;
   const d = raw.data;
   if (!isValidNodeKind(d.kind)) return null;
-  if (typeof d.label !== 'string' || d.label.length === 0 || d.label.length > 120) return null;
+  if (typeof d.label !== 'string' || d.label.length === 0 || d.label.length > MAX_LABEL_LENGTH) {
+    return null;
+  }
   if (!isFiniteNumber(d.replicas) || d.replicas < 0 || d.replicas > 1000) return null;
   if (!isFiniteNumber(d.capacityPerReplica) || d.capacityPerReplica < 0 || d.capacityPerReplica > 1_000_000) {
     return null;
@@ -133,9 +136,11 @@ function fromBase64Url(input: string): string {
   return new TextDecoder().decode(bytes);
 }
 
-export function encodeArchitectureToHash(payload: SharedArchitecture): string {
+export function encodeArchitectureToHash(payload: SharedArchitecture): string | null {
   const json = JSON.stringify(payload);
-  return `#arch=${toBase64Url(json)}`;
+  const encoded = toBase64Url(json);
+  if (encoded.length > MAX_ENCODED_LENGTH) return null;
+  return `#arch=${encoded}`;
 }
 
 export function decodeArchitectureFromHash(hash: string): SharedArchitecture | null {

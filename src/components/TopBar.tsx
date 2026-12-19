@@ -1,8 +1,11 @@
 import { Check, Download, Github, Pause, Play, RotateCcw, Share2, Zap } from 'lucide-react';
 import { SIM_TEMPLATES } from '../engine/templates';
 
+export const CUSTOM_TEMPLATE_ID = 'custom';
+
 interface TopBarProps {
   activeTemplateId: string;
+  customLabel?: string;
   onSelectTemplate: (id: string) => void;
   running: boolean;
   onToggleRunning: () => void;
@@ -16,6 +19,7 @@ interface TopBarProps {
 
 export function TopBar({
   activeTemplateId,
+  customLabel,
   onSelectTemplate,
   running,
   onToggleRunning,
@@ -58,6 +62,11 @@ export function TopBar({
             onChange={(e) => onSelectTemplate(e.target.value)}
             className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs font-medium text-slate-100 outline-none transition hover:border-slate-600 focus:border-sky-500"
           >
+            {activeTemplateId === CUSTOM_TEMPLATE_ID && (
+              <option value={CUSTOM_TEMPLATE_ID}>
+                {customLabel ? `${customLabel} (Shared)` : 'Shared Architecture'}
+              </option>
+            )}
             {SIM_TEMPLATES.map((t) => (
               <option key={t.id} value={t.id}>
                 {t.name} ({t.badge})

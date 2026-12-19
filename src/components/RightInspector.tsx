@@ -117,7 +117,11 @@ export function RightInspector({
           <div className="min-w-0">
             <input
               value={d.label}
+              maxLength={120}
               onChange={(e) => onUpdateNode(selectedNode.id, { label: e.target.value })}
+              onBlur={() => {
+                if (!d.label.trim()) onUpdateNode(selectedNode.id, { label: entry.name });
+              }}
               className="w-full rounded bg-transparent text-sm font-semibold text-white outline-none focus:bg-slate-900 focus:px-1"
             />
             <div className="text-[11px] text-slate-400">{entry.name}</div>
