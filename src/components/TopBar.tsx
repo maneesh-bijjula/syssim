@@ -1,5 +1,6 @@
 import {
   Check,
+  ChevronDown,
   Download,
   Github,
   PanelLeft,
@@ -80,23 +81,26 @@ export function TopBar({
         </div>
 
         {/* Template Selector */}
-        <select
-          aria-label="Architecture template"
-          value={activeTemplateId}
-          onChange={(e) => onSelectTemplate(e.target.value)}
-          className="ml-1 hidden max-w-[200px] truncate rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 text-xs font-medium text-slate-100 outline-none transition hover:border-slate-600 focus:border-sky-500 md:block"
-        >
-          {activeTemplateId === CUSTOM_TEMPLATE_ID && (
-            <option value={CUSTOM_TEMPLATE_ID}>
-              {customLabel ? `${customLabel} (Shared)` : 'Shared Architecture'}
-            </option>
-          )}
-          {SIM_TEMPLATES.map((t) => (
-            <option key={t.id} value={t.id}>
-              {t.name}
-            </option>
-          ))}
-        </select>
+        <div className="relative ml-1 hidden md:block">
+          <select
+            aria-label="Architecture template"
+            value={activeTemplateId}
+            onChange={(e) => onSelectTemplate(e.target.value)}
+            className="w-auto max-w-[250px] appearance-none whitespace-nowrap rounded-lg border border-slate-700 bg-slate-900 py-1 pl-2.5 pr-7 text-xs font-medium text-slate-100 outline-none transition hover:border-slate-600 focus:border-sky-500"
+          >
+            {activeTemplateId === CUSTOM_TEMPLATE_ID && (
+              <option value={CUSTOM_TEMPLATE_ID}>
+                {customLabel ? `${customLabel} (Shared)` : 'Shared Architecture'}
+              </option>
+            )}
+            {SIM_TEMPLATES.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.name}
+              </option>
+            ))}
+          </select>
+          <ChevronDown className="pointer-events-none absolute right-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+        </div>
       </div>
 
       {/* Right Controls */}

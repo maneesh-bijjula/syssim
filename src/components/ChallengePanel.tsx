@@ -23,6 +23,9 @@ export function ChallengeModal({
       onClick={onClose}
     >
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="System Design Challenges"
         className="w-full max-w-2xl rounded-2xl border border-slate-800 bg-slate-950 p-5 shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >

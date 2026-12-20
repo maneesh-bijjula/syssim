@@ -172,13 +172,18 @@ function SimulatorCanvas() {
   useEffect(() => {
     const el = mainRef.current;
     if (!el) return;
+    let lastWidth = el.getBoundingClientRect().width;
     const ro = new ResizeObserver((entries) => {
       const width = entries[0]?.contentRect.width ?? 0;
       setCanvasWide(width >= 680);
+      if (Math.abs(width - lastWidth) > 100 && width > 0) {
+        lastWidth = width;
+        scheduleFitView();
+      }
     });
     ro.observe(el);
     return () => ro.disconnect();
-  }, []);
+  }, [scheduleFitView]);
 
   // Sync refs for interval loop without resetting timer every frame.
   // When paused, immediately recompute a zero-elapsed snapshot so edits stay live.
@@ -246,10 +251,24 @@ function SimulatorCanvas() {
         return [...prev.slice(-39), next];
       });
 
-      // Evaluate Kubernetes HPA / KEDA autoscaling policies.
+      // Evaluate Kubernetes HPA / KEDA autoscaling policies and immediately
+      // recompute a snapshot so inspector capacity/cost stay in sync on the same tick.
       const hpa = stepAutoScaling(aNodes, result.nodes, hpaCooldownsRef.current);
       hpaCooldownsRef.current = hpa.nextCooldowns;
       if (Object.keys(hpa.replicaChanges).length > 0) {
+        const scaledArchNodes = aNodes.map((n) => {
+          const nextRep = hpa.replicaChanges[n.id];
+          return nextRep !== undefined ? { ...n, data: { ...n.data, replicas: nextRep } } : n;
+        });
+        archRef.current = { nodes: scaledArchNodes, edges: aEdges, chaos: aChaos };
+        const refreshed = stepSimulation(
+          scaledArchNodes,
+          aEdges,
+          aChaos,
+          nextState,
+          0,
+        ).result;
+        setSimulation(refreshed);
         setNodes((prev) =>
           prev.map((n) => {
             const nextRep = hpa.replicaChanges[n.id];
@@ -671,6 +690,7 @@ function SimulatorCanvas() {
                   Template
                 </label>
                 <select
+                  aria-label="Architecture template"
                   value={activeTemplateId}
                   onChange={(e) => {
                     handleSelectTemplate(e.target.value);
