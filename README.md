@@ -4,7 +4,7 @@ An interactive browser-based distributed system design and failure simulator bui
 
 **[Open Live Demo →](https://maneesh-bijjula.github.io/system-design-simulator/)**
 
-![System Design Simulator under 5x flash-sale load showing live bottlenecks, downstream queue drain analysis, and telemetry sparklines](docs/screenshots/simulator.png)
+![System Design Simulator showing the Distributed Job Platform architecture, bottleneck advisor, and live telemetry](docs/screenshots/simulator.png)
 
 ## Key Capabilities
 
