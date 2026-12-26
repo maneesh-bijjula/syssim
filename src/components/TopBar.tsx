@@ -71,7 +71,7 @@ export function TopBar({
         <div className="min-w-0 leading-tight">
           <div className="flex items-center gap-1.5">
             <span className="truncate text-xs font-bold tracking-tight text-white sm:text-sm">
-              <span className="sm:hidden">SysSim</span>
+              <span className="sm:hidden">System Design</span>
               <span className="hidden sm:inline">System Design Simulator</span>
             </span>
           </div>
